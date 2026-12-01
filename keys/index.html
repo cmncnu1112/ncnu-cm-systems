@@ -2213,6 +2213,85 @@
     updateSelectedUI();
   }
 
+  /* ============================================================
+     V2.5.17：課程清單定時重抓（2026-12-01）
+     ------------------------------------------------------------
+     借用頁打開後，「今天的課程」與「預約日期的課堂」原本只抓一次，
+     院辦之後才在排課系統新增的課，要重新整理頁面才看得到。
+     現在改成：
+       ‧ 每 2 分鐘在背景重抓一次（頁面在前景時才抓）
+       ‧ 從 LINE 或其他 App 切回這個頁面時，距離上次超過 1 分鐘就馬上重抓
+       ‧ 清單內容有變才重畫，不會閃動，也不會清掉學生已選的課
+       ‧ 正在送出、或確認視窗開著時不抓，避免打斷操作
+     注意：後端 getCoursesForDate_ 有 5 分鐘快取，新增的課最晚約 7 分鐘內出現。
+     ============================================================ */
+  const COURSE_REFRESH_MS = 2 * 60 * 1000;     // 背景重抓間隔
+  const COURSE_REFRESH_ON_SHOW_MS = 60 * 1000;  // 切回頁面時，距上次超過這個時間就重抓
+  let courseRefreshAt = Date.now();
+
+  // 正在送出或確認視窗開著：先不要動畫面
+  function courseRefreshBlocked_() {
+    const btn = document.getElementById('confirmSubmitBtn');
+    const modal = document.getElementById('confirmModal');
+    return (btn && btn.disabled) || (modal && !modal.classList.contains('hidden'));
+  }
+
+  // 只比對會影響畫面的欄位，判斷清單有沒有變
+  function courseListKey_(data) {
+    if (!data || !data.success) return 'x';
+    return (data.courses || []).map(c => [c.id, c.title, c.classroom, c.startTime, c.endTime, c.department].join('|')).join('\n');
+  }
+
+  // 合併新舊清單：學生已選、但新清單沒有的課（例如剛好下課）先保留，送出時後端仍會再檢查
+  function mergeKeepSelected_(oldData, newData, selectedIds) {
+    const keep = ((oldData && oldData.courses) || []).filter(c => selectedIds.includes(c.id) && !newData.courses.some(n => n.id === c.id));
+    if (!keep.length) return newData;
+    return Object.assign({}, newData, { courses: newData.courses.concat(keep) });
+  }
+
+  function refreshTodayCoursesQuiet_() {
+    if (!state.courses) return;   // 還沒載入過（第一次載入由原本流程負責）
+    google.script.run
+      .withSuccessHandler(res => {
+        if (!res || !res.success || courseRefreshBlocked_()) return;   // 讀取失敗就沿用舊清單，不切換模式
+        const merged = mergeKeepSelected_(state.courses, res, state.courseIds || []);
+        if (courseListKey_(merged) === courseListKey_(state.courses)) return;
+        if (!(merged.courses || []).length && (state.courseIds || []).length) return;   // 不要把已選課的學生切到臨時使用
+        state.courses = merged;
+        renderCoursePanel();
+      })
+      .withFailureHandler(() => {})
+      .getTodayCoursesV2();
+  }
+
+  function refreshResvCoursesQuiet_() {
+    const date = document.getElementById('reserveDate')?.value;
+    if (!date || !state.resvCourses) return;
+    google.script.run
+      .withSuccessHandler(res => {
+        if (!res || !res.success || courseRefreshBlocked_()) return;
+        if (document.getElementById('reserveDate')?.value !== date) return;   // 日期已換，丟棄
+        const merged = mergeKeepSelected_(state.resvCourses, res, state.resvCourseIds || []);
+        if (courseListKey_(merged) === courseListKey_(state.resvCourses)) return;
+        state.resvCourses = merged;
+        renderResvCoursePanel();
+      })
+      .withFailureHandler(() => {})
+      .getCoursesByDateV2(date);
+  }
+
+  function refreshCoursesQuiet_() {
+    if (document.hidden || courseRefreshBlocked_()) return;
+    courseRefreshAt = Date.now();
+    if (state.mode === 'RESERVE') refreshResvCoursesQuiet_();
+    else refreshTodayCoursesQuiet_();
+  }
+
+  setInterval(refreshCoursesQuiet_, COURSE_REFRESH_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - courseRefreshAt > COURSE_REFRESH_ON_SHOW_MS) refreshCoursesQuiet_();
+  });
+
   function setReturnMode(mode) {
     const prev = state.returnMode;
     state.returnMode = mode === 'OTHER' ? 'OTHER' : 'COURSE';

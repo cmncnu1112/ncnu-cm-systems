@@ -131,6 +131,14 @@
     .toolbar-v2{min-height:48px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 16px}
     .toolbar-v2 h2{font-size:20px;font-weight:400}
     .toolbar-v2 .sp{flex:1}
+    /* 查詢進度工具列：手機（640px 以下）改成兩欄格線，標題與查詢鈕各占一整列，學號、姓名並排，避免格子錯位 */
+    @media (max-width:639px){
+      .query-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .query-bar h2,.query-bar .btn-v2{grid-column:1 / -1}
+      .query-bar .sp{display:none}
+      .query-bar .field-v2{width:100%;min-width:0!important;height:40px}
+      .query-bar .btn-v2{height:40px;margin-left:0}
+    }
 
     /* ===== 輸入框：無外框、底線、聚焦 2px 深藍內框 ===== */
     input[type=text],input[type=search],input[type=tel],input[type=number],input[type=date],select,textarea{
@@ -512,7 +520,7 @@
 
       <!-- ================= 頁籤：查詢進度 ================= -->
       <section class="panel-v2 hidden" id="tab-query">
-        <div class="toolbar-v2">
+        <div class="toolbar-v2 query-bar">
           <h2>查詢進度</h2>
           <span class="sp"></span>
           <input class="field-v2" type="text" id="qStudentId" placeholder="學號" maxlength="20" style="min-width:140px">

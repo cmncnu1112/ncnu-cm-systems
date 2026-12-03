@@ -474,7 +474,10 @@ function cardHtml(room,state){
     // 鑰匙借出中：上方只顯示借用人與系所
     const loan=state.loan||{};
     const next=state.next?`<div class="next"><div class="eyebrow">下一堂</div><div class="next-time">${esc(state.next.startTime)}</div><div class="next-title">${esc(state.next.title||'未命名')}</div></div>`:'';
-    body=`<div class="card-body ${next?'':'single'}"><div class="current"><div class="eyebrow">借用人</div><div class="course-title">${esc(loan.name||'—')}</div><div class="course-meta">${esc(loan.department||'')}</div></div>${next}</div>`;
+    // 課程名稱：優先用課表上正在進行的課，沒有就用借用單登記的課程
+    const courseTitle=(state.current&&state.current.title)||(loan.courses||[]).join('、')||'未登記課程';
+    const who=[loan.name,loan.department].filter(Boolean).join('・');
+    body=`<div class="card-body ${next?'':'single'}"><div class="current"><div class="eyebrow">目前</div><div class="course-title">${esc(courseTitle)}</div><div class="course-meta">借用人 ${esc(who||'—')}</div></div>${next}</div>`;
   }else if(state.kind==='class'){
     // 有排課但鑰匙未借出：沿用原本的課程資訊
     const c=state.current;

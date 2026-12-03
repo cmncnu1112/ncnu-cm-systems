@@ -369,7 +369,7 @@ html:not(#cds) body .detail-title{font-weight:600}
 
     <section class="stats">
       <div class="stat"><div class="stat-icon"><svg class="lucide lucide-building" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M12 6h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M16 6h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/><path d="M8 6h.01"/><path d="M9 22v-3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/><rect x="4" y="2" width="16" height="20" rx="2"/></svg></div><div><div><span class="stat-value" id="statRooms">0</span><span class="stat-unit">間</span></div><div class="stat-label">教室總數</div></div></div>
-      <div class="stat"><div class="stat-icon"><svg class="lucide lucide-circle-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></svg></div><div><div><span class="stat-value" id="statFree">0</span><span class="stat-unit">間</span></div><div class="stat-label">目前空堂</div></div></div>
+      <div class="stat"><div class="stat-icon"><svg class="lucide lucide-circle-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></svg></div><div><div><span class="stat-value" id="statFree">0</span><span class="stat-unit">間</span></div><div class="stat-label">目前未使用</div></div></div>
       <div class="stat"><div class="stat-icon"><svg class="lucide lucide-users" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg></div><div><div><span class="stat-value" id="statBusy">0</span><span class="stat-unit">間</span></div><div class="stat-label">使用中</div></div></div>
       <div class="stat"><div class="stat-icon"><svg class="lucide lucide-clock" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div><div><div><span class="stat-value" id="statSoon">0</span><span class="stat-unit">間</span></div><div class="stat-label">30 分鐘內即將開始</div></div></div>
       <div class="stat"><div class="stat-icon"><svg class="lucide lucide-file-text" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></div><div><div><span class="stat-value" id="statCourses">0</span><span class="stat-unit">筆</span></div><div class="stat-label">今日課程／借用</div></div></div>
@@ -403,12 +403,14 @@ let pageIndex=0;
 let nextPageAt=0;
 let rooms=[];
 let courses=[];
+let keyLoans={};   // 鑰匙借出中的教室：{ 教室名稱: { name 借用人, department 系所, loanTime 借用時間 } }
 let lastVersion='';
 let currentDate='';
 let lastSyncAt=null;
 let polling=false;
 let refreshTimer=null;
 let clockTimer=null;
+let keyTimer=null;   // 鑰匙狀態定時重抓的計時器
 
 function server(fn,args=[]){
   return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args));
@@ -442,7 +444,11 @@ function stateForRoom(room,now){
     const s=timeToMin(c.startTime),e=timeToMin(c.endTime);return s!==null&&e!==null&&s<=now&&now<e;
   });
   const next=list.find(c=>{const s=timeToMin(c.startTime);return s!==null&&s>now;})||null;
-  if(current.length){return {kind:'busy',current:current[0],next};}
+  // 「使用中」只看鑰匙：鑰匙借出中才算使用中，上方顯示借用人與系所
+  const loan=keyLoans[room.name]||null;
+  if(loan){return {kind:'busy',loan,current:current[0]||null,next};}
+  // 課表上有課、但鑰匙還沒借出：只標示課程時段，不算使用中
+  if(current.length){return {kind:'class',current:current[0],next};}
   if(next){
     const diff=timeToMin(next.startTime)-now;
     if(diff>=0&&diff<=30)return {kind:'soon',current:null,next,diff};
@@ -454,8 +460,10 @@ function statusStyle(state){
   if(state.kind==='busy'){
     const c=state.current||{};
     // Display 看板：使用中統一以紅色強調，讓遠距離也能快速辨識。
-    return {accent:'#E55353',bg:'#FDECEC',fg:'#B4232A',label:`使用中・${c.useType||'課程'}`};
+    return {accent:'#E55353',bg:'#FDECEC',fg:'#B4232A',label:'使用中・鑰匙已借出'};
   }
+  // 課程時段但未借鑰匙：用藍色中性提示，和紅色「使用中」區隔
+  if(state.kind==='class')return {accent:'#4589FF',bg:'#EDF5FF',fg:'#0043CE',label:'課程時段・鑰匙未借出'};
   if(state.kind==='soon')return {accent:'#E8A135',bg:'#FFF0D7',fg:'#9A5C08',label:`即將開始・${Math.max(1,Math.ceil(state.diff))} 分鐘`};
   return {accent:'#3AA85D',bg:'#E6F5EB',fg:'#277844',label:'空堂'};
 }
@@ -463,6 +471,12 @@ function cardHtml(room,state){
   const st=statusStyle(state);
   let body='';
   if(state.kind==='busy'){
+    // 鑰匙借出中：上方只顯示借用人與系所
+    const loan=state.loan||{};
+    const next=state.next?`<div class="next"><div class="eyebrow">下一堂</div><div class="next-time">${esc(state.next.startTime)}</div><div class="next-title">${esc(state.next.title||'未命名')}</div></div>`:'';
+    body=`<div class="card-body ${next?'':'single'}"><div class="current"><div class="eyebrow">借用人</div><div class="course-title">${esc(loan.name||'—')}</div><div class="course-meta">${esc(loan.department||'')}</div></div>${next}</div>`;
+  }else if(state.kind==='class'){
+    // 有排課但鑰匙未借出：沿用原本的課程資訊
     const c=state.current;
     const next=state.next?`<div class="next"><div class="eyebrow">下一堂</div><div class="next-time">${esc(state.next.startTime)}</div><div class="next-title">${esc(state.next.title||'未命名')}</div></div>`:'';
     body=`<div class="card-body ${next?'':'single'}"><div class="current"><div class="eyebrow">目前</div><div class="course-title">${esc(c.title||'未命名課程')}</div><div class="course-meta">${esc(c.startTime)}–${esc(c.endTime)}　${esc(c.department||'')} ${c.person?'・'+esc(c.person):''}</div></div>${next}</div>`;
@@ -555,6 +569,7 @@ async function loadToday(force=false){
     }
     rooms=nextRooms;
     courses=Array.isArray(data?.courses)?data.courses:[];
+    keyLoans=(data&&data.keyLoans&&typeof data.keyLoans==='object')?data.keyLoans:{};
     lastVersion=String(data?.version||'');
     lastSyncAt=syncStamp();
     setSync('ok',`已同步 ${lastSyncAt}`);
@@ -619,13 +634,14 @@ function renderDetail(){
   const room=rooms.find(r=>r.name===detailRoomName);
   if(!room){closeRoomDetail();return;}
   document.getElementById('detailTitle').textContent=room.name+'｜今日課表';
-  document.getElementById('detailSub').textContent=currentDate+' · 容量 '+(room.capacity||'—')+' 人';
+  const loan=keyLoans[room.name];
+  document.getElementById('detailSub').textContent=currentDate+' · 容量 '+(room.capacity||'—')+' 人'+(loan?' · 鑰匙借出：'+(loan.name||'—')+(loan.department?'（'+loan.department+'）':''):'');
   const now=nowMinutes();
   const list=roomCourses(room.name);
   const html=list.length?list.map(c=>{
     const start=timeToMin(c.startTime),end=timeToMin(c.endTime);
     const active=start!==null&&end!==null&&start<=now&&now<end;
-    const label=active?'使用中':end!==null&&end<=now?'已結束':'尚未開始';
+    const label=active?'進行中':end!==null&&end<=now?'已結束':'尚未開始';
     return '<article class="detail-course'+(active?' active':'')+'"><div class="detail-time">'+esc(c.startTime)+'–'+esc(c.endTime)+'<span class="detail-badge">'+label+'</span></div><div class="detail-title">'+esc(c.title||'未命名課程')+'</div><div class="detail-meta">'+[c.department,c.person,c.useType].filter(Boolean).map(esc).join(' · ')+'</div></article>';
   }).join(''):'<p class="detail-title">今日無課程／借用</p>';
   const el=document.getElementById('detailList');
@@ -654,6 +670,8 @@ window.addEventListener('load',async()=>{
   await loadToday(true);
   clockTimer=setInterval(updateClock,1000);
   refreshTimer=setInterval(checkVersion,5000);
+  // 鑰匙借出／歸還不會改變課表版本號，所以每 60 秒另外重抓一次看板資料
+  keyTimer=setInterval(()=>{if(!document.hidden)loadToday();},60000);
 });
 </script>
 

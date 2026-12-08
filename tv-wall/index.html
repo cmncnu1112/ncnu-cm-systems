@@ -136,7 +136,7 @@
       .query-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px}
       .query-bar h2,.query-bar .btn-v2{grid-column:1 / -1}
       .query-bar .sp{display:none}
-      .query-bar .field-v2{width:100%;min-width:0!important;height:40px}
+      .query-bar .field-v2{width:100%;min-width:0!important;height:40px;grid-column:1 / -1}
       .query-bar .btn-v2{height:40px;margin-left:0}
     }
 
@@ -366,20 +366,16 @@
             <!-- 1. 申請人 -->
             <div class="form-section" style="margin-top:0;padding-top:0;border-top:0">
               <h3><span data-icon="user-round"></span>申請人</h3>
-              <div class="grid-2">
-                <div class="field-group">
-                  <label class="field-label" for="fStudentId">學號 *</label>
-                  <input type="text" id="fStudentId" maxlength="20" autocomplete="off" placeholder="例如 112213001">
-                </div>
-                <div class="field-group">
-                  <label class="field-label" for="fName">姓名 *</label>
-                  <input type="text" id="fName" maxlength="30" autocomplete="off" placeholder="與名冊相同的姓名">
-                </div>
+              <div class="field-group">
+                <label class="field-label" for="fStudentId">學號/員編 *</label>
+                <input type="text" id="fStudentId" maxlength="20" autocomplete="off" placeholder="例如 112213001 或員編 14322" onkeydown="if(event.key==='Enter'){event.preventDefault();verify();}">
+                <!-- V1.4.0 起不必填姓名，只用學號/員編比對名冊；保留隱藏欄位讓既有程式沿用 -->
+                <input type="hidden" id="fName">
               </div>
               <div class="field-group" style="margin-top:12px">
                 <button type="button" class="btn-v2 pri" id="btnVerify" onclick="verify()"><span data-icon="user-round"></span>驗證身分</button>
                 <span id="verifyResult" style="margin-left:8px"></span>
-                <p class="field-help">學號與姓名會和學生名冊比對，申請單位由名冊帶入。名冊沒有您的資料？<button type="button" class="link" onclick="openRegister()">新增到名冊</button></p>
+                <p class="field-help">學號/員編會和名冊比對，申請單位由名冊帶入。名冊沒有您的資料？<button type="button" class="link" onclick="openRegister()">新增到名冊</button></p>
               </div>
               <div class="field-group hidden" id="manualDeptGroup">
                 <label class="field-label" for="fManualDept">申請單位 *</label>
@@ -523,14 +519,14 @@
         <div class="toolbar-v2 query-bar">
           <h2>查詢進度</h2>
           <span class="sp"></span>
-          <input class="field-v2" type="text" id="qStudentId" placeholder="學號" maxlength="20" style="min-width:140px">
-          <input class="field-v2" type="text" id="qName" placeholder="姓名" maxlength="30" style="min-width:120px" onkeydown="if(event.key==='Enter')lookup()">
+          <input class="field-v2" type="text" id="qStudentId" placeholder="學號/員編" maxlength="20" style="min-width:160px" onkeydown="if(event.key==='Enter')lookup()">
+          <input type="hidden" id="qName">
           <button class="btn-v2 pri" id="btnLookup" onclick="lookup()"><span data-icon="search"></span>查詢</button>
         </div>
         <div id="queryBody">
           <div class="empty">
             <div class="ico"><span data-icon="search"></span></div>
-            <h3>請輸入學號與姓名</h3>
+            <h3>請輸入學號/員編</h3>
             <p>查詢最近 50 筆申請的審核狀態與審核備註。</p>
           </div>
         </div>
@@ -550,7 +546,7 @@
           </ol>
           <h3>申請流程</h3>
           <ol>
-            <li>填寫學號與姓名並驗證身分，申請單位由學生名冊帶入。</li>
+            <li>填寫學號/員編並驗證身分，申請單位由名冊帶入。</li>
             <li>選擇電視牆、跑馬燈（可複選），填寫內容與播放日期後送出。</li>
             <li>畫面會顯示申請編號與查詢碼，請妥善保存。</li>
             <li>院辦審核後，可在「查詢進度」看到結果；審核不通過時會附上原因。</li>
@@ -783,14 +779,14 @@
 
     /* ===== 驗證身分 ===== */
     async function verify(){
-      const sid=$('fStudentId').value.trim(), name=$('fName').value.trim();
-      if(!sid||!name){showToast('請輸入學號與姓名。','err');return false;}
+      const sid=$('fStudentId').value.trim(), name='';
+      if(!sid){showToast('請輸入學號/員編。','err');return false;}
       const done=busy($('btnVerify'),'驗證中…');
       try{
         const r=await api('verifyApplicant',sid,name);
-        verified={studentId:sid,name:name,dept:r.dept};
+        verified={studentId:sid,name:r.maskedName||'',dept:r.dept};
         $('verifyResult').innerHTML=r.dept
-          ? `<span class="tag-v2 ok">已驗證</span> <span class="muted">申請單位：<b>${esc(r.dept)}</b></span>`
+          ? `<span class="tag-v2 ok">已驗證</span> <span class="muted">${r.maskedName?esc(r.maskedName)+'，':''}申請單位：<b>${esc(r.dept)}</b></span>`
           : `<span class="tag-v2 warn">已驗證</span> <span class="muted">名冊沒有系所，請填寫申請單位</span>`;
         $('manualDeptGroup').classList.toggle('hidden',!!r.dept);
         return true;
@@ -978,13 +974,13 @@
 
     /* ===== 查詢進度 ===== */
     async function lookup(){
-      const sid=$('qStudentId').value.trim(), name=$('qName').value.trim();
-      if(!sid||!name){showToast('請輸入學號與姓名。','err');return;}
+      const sid=$('qStudentId').value.trim(), name='';
+      if(!sid){showToast('請輸入學號/員編。','err');return;}
       const done=busy($('btnLookup'),'查詢中…');
       $('queryBody').innerHTML='<div class="loading"><div class="spin rounded-circle"></div>讀取資料中…</div>';
       try{
         const r=await api('lookupMyRequests',sid,name);
-        lastQuery={studentId:sid,name:name,list:r.list,total:r.total};
+        lastQuery={studentId:sid,name:r.name||sid,list:r.list,total:r.total};
         renderQuery();
       }catch(e){
         lastQuery=null;

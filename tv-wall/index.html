@@ -148,6 +148,10 @@
     input::placeholder,textarea::placeholder{color:var(--placeholder)}
     input:disabled,select:disabled,textarea:disabled{color:#8d8d8d;border-bottom-color:transparent;cursor:not-allowed}
     .field-v2{height:32px;min-width:200px}
+    /* 手機與平板（1023px 以下）輸入框字級至少 16px：iOS（含 LINE 內建瀏覽器）遇到小於 16px 的輸入框，點選時會自動放大畫面 */
+    @media (max-width:1023px){
+      input[type=text],input[type=search],input[type=tel],input[type=number],input[type=date],input[type=password],select,textarea{font-size:16px}
+    }
 
     /* ===== 按鈕：small 32px；抽屜底部 large 48px ===== */
     .btn-v2{height:32px;padding:0 16px;border:0;border-radius:0;font-size:14px;font-weight:400;letter-spacing:.16px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;cursor:pointer;transition:background .07s;vertical-align:middle}

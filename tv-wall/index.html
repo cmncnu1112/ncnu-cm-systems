@@ -368,7 +368,7 @@
               <h3><span data-icon="user-round"></span>申請人</h3>
               <div class="field-group">
                 <label class="field-label" for="fStudentId">學號/員編 *</label>
-                <input type="text" id="fStudentId" maxlength="20" autocomplete="off" placeholder="例如 112213001 或員編 14322" onkeydown="if(event.key==='Enter'){event.preventDefault();verify();}">
+                <input type="text" id="fStudentId" maxlength="20" autocomplete="off" placeholder="請輸入學號或員編" onkeydown="if(event.key==='Enter'){event.preventDefault();verify();}">
                 <!-- V1.4.0 起不必填姓名，只用學號/員編比對名冊；保留隱藏欄位讓既有程式沿用 -->
                 <input type="hidden" id="fName">
               </div>
@@ -784,9 +784,9 @@
       const done=busy($('btnVerify'),'驗證中…');
       try{
         const r=await api('verifyApplicant',sid,name);
-        verified={studentId:sid,name:r.maskedName||'',dept:r.dept};
+        verified={studentId:sid,name:r.name||'',dept:r.dept};
         $('verifyResult').innerHTML=r.dept
-          ? `<span class="tag-v2 ok">已驗證</span> <span class="muted">${r.maskedName?esc(r.maskedName)+'，':''}申請單位：<b>${esc(r.dept)}</b></span>`
+          ? `<span class="tag-v2 ok">已驗證</span> <span class="muted">${r.name?esc(r.name)+'，':''}申請單位：<b>${esc(r.dept)}</b></span>`
           : `<span class="tag-v2 warn">已驗證</span> <span class="muted">名冊沒有系所，請填寫申請單位</span>`;
         $('manualDeptGroup').classList.toggle('hidden',!!r.dept);
         return true;

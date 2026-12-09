@@ -340,7 +340,12 @@
 
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1.5">系所 / 單位 *</label>
-            <input id="department" type="text" autocomplete="organization" class="borrower-mode-field w-full rounded-2xl border border-slate-200 px-3.5 py-3 text-base outline-none focus:ring-2 focus:ring-teal-500" placeholder="例如：資管系">
+            <!-- V2.5.19：系所 / 單位改為固定選單；名單由院辦在試算表「系所名單」工作表維護 -->
+            <select id="department" class="borrower-mode-field w-full rounded-2xl border border-slate-200 px-3.5 py-3 text-base outline-none focus:ring-2 focus:ring-teal-500" onchange="onDepartmentChange()">
+              <option value="">載入系所名單中…</option>
+            </select>
+            <p class="mt-1.5 text-[11px] text-slate-400">找不到你的系所 / 單位，請選最下面的「找不到我的系所 / 單位」。</p>
+            <div id="departmentNotice" class="hidden mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-bold text-amber-800">名單上沒有你的系所 / 單位，請先告知院辦人員新增，新增後就能在選單中找到。</div>
           </div>
         </div>
       </section>
@@ -886,6 +891,7 @@
         inventoryLastRefreshMs = Date.now();
         document.getElementById('equipmentStockUpdatedAt').textContent = '庫存更新：剛剛';
         renderReturnOptions();
+        renderDepartmentOptions();   // V2.5.19：系所 / 單位下拉選單
         renderReservationTimeSelects();
         renderReservationReturnMethods();
 
@@ -915,6 +921,7 @@
       const el=document.getElementById(id);
       if(el)el.value='';
     });
+    onDepartmentChange();   // V2.5.19：清掉「找不到系所」提醒
   }
 
   function resetHistoryResultBox(type) {
@@ -1016,7 +1023,7 @@
 
     if (res && res.found) {
       document.getElementById('studentName').value = res.name || '';
-      document.getElementById('department').value = res.department || '';
+      setDepartmentValue(res.department || '');   // V2.5.19：名冊的系所若不在名單，也暫時加入選單
       document.getElementById('phone').value = res.phone || '';
       // 黑名單時不顯示綠色「已帶入」，避免與下方紅色提醒互相矛盾
       status.innerHTML = isBlacklisted ? '' : licon('check','licon-sm') + ' 已帶入名冊資料（正式資料以名冊為準）';
@@ -2827,7 +2834,48 @@
   function borrowPayload() { return { ...commonPayload(), ...returnPayload(), note:document.getElementById('borrowNote').value.trim(), roomKeyIds:[...state.roomKeyIds], remoteIds:[...state.remoteIds], equipmentItems:[...state.equipmentQty.entries()].map(([id,qty]) => ({id,qty})) }; }
   function reservePayload() { return { ...commonPayload(), roomKeyIds:[...state.reserveRoomKeyIds], remoteIds:[...state.reserveRemoteIds], equipmentItems:[...state.reserveEquipmentQty.entries()].map(([id,qty])=>({id,qty})), useDate:document.getElementById('reserveDate').value, startTime:document.getElementById('reserveStart').value, endTime:document.getElementById('reserveEnd').value, returnMethod:document.getElementById('reserveReturnMethod').value, courseIds:state.resvCourseIds.slice(), courseId:state.resvCourseIds[0] || '', note:document.getElementById('reserveNote').value.trim() }; }
 
+  /* ===== V2.5.19：系所 / 單位固定選單 =====
+     選項來自後端 getBorrowPageData().departmentOptions（試算表「系所名單」工作表）。
+     最後一項「找不到我的系所 / 單位」不能送出，會提醒學生告知院辦。
+     名冊已有資料的人，正式資料以名冊為準；名冊寫法若不在名單內，會以「（名冊）」暫時加入選單。 */
+  const DEPT_NOT_LISTED = '__NOT_LISTED__';
+  function departmentOptionList() { return (state.data && state.data.departmentOptions) || []; }
+  function renderDepartmentOptions() {
+    const sel = document.getElementById('department');
+    if (!sel) return;
+    const keep = sel.value;
+    const opts = departmentOptionList();
+    sel.innerHTML = '<option value="">請選擇系所 / 單位</option>' +
+      opts.map(name => '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>').join('') +
+      '<option value="' + DEPT_NOT_LISTED + '">找不到我的系所 / 單位</option>';
+    if (keep) setDepartmentValue(keep); else onDepartmentChange();
+  }
+  function setDepartmentValue(value) {
+    const sel = document.getElementById('department');
+    if (!sel) return;
+    const v = String(value || '').trim();
+    if (v && v !== DEPT_NOT_LISTED && ![...sel.options].some(o => o.value === v)) {
+      const extra = document.createElement('option');
+      extra.value = v;
+      extra.textContent = v + '（名冊）';
+      sel.insertBefore(extra, sel.options[1] || null);   // 放在「請選擇」下面第一個
+    }
+    sel.value = v;
+    onDepartmentChange();
+  }
+  function onDepartmentChange() {
+    const sel = document.getElementById('department');
+    const box = document.getElementById('departmentNotice');
+    if (box) box.classList.toggle('hidden', !(sel && sel.value === DEPT_NOT_LISTED));
+  }
+
   function validateCommon(p) {
+    if (p.department === DEPT_NOT_LISTED) {
+      onDepartmentChange();
+      document.getElementById('departmentNotice').scrollIntoView({behavior:'smooth',block:'center'});
+      showToast('名單上沒有你的系所 / 單位，請先告知院辦人員新增。','error');
+      return false;
+    }
     const missing=[]; if(!p.studentId)missing.push('學號 / 員編'); if(!p.studentName)missing.push('姓名'); if(!p.phone)missing.push('聯絡電話'); if(!p.department)missing.push('系所 / 單位');
     if(missing.length){showToast('請完成：'+missing.join('、'),'error');return false;}
     if(!/^\d+$/.test(p.studentId)){showToast('學號 / 員編請只輸入數字。','error');return false;}
@@ -3177,6 +3225,13 @@
       '例如：活動用途、特殊需求、借用說明…': 'e.g. purpose, special needs, notes…',
       '例如：活動借用、長期借用…': 'e.g. event, long-term loan…',
       '例如：110305001': 'e.g. 110305001', '例如：資管系': 'e.g. Dept. of Information Management',
+      // V2.5.19：系所 / 單位選單
+      '載入系所名單中…': 'Loading departments…', '請選擇系所 / 單位': 'Select your department / unit',
+      '找不到我的系所 / 單位': 'My department / unit is not listed',
+      '找不到你的系所 / 單位，請選最下面的「找不到我的系所 / 單位」。': 'Not listed? Choose the last option, "My department / unit is not listed".',
+      '名單上沒有你的系所 / 單位，請先告知院辦人員新增，新增後就能在選單中找到。': 'Your department / unit is not on the list. Please ask the College Office to add it; it will then appear here.',
+      '名單上沒有你的系所 / 單位，請先告知院辦人員新增。': 'Your department / unit is not on the list. Please ask the College Office to add it.',
+      '系所 / 單位不在名單中，請從選單選擇；若找不到你的系所 / 單位，請告知院辦人員新增後再登記。': 'Department / unit is not on the list. Please choose from the menu, or ask the College Office to add yours.',
       // 確認與送出
       '確認送出': 'Submit', '確認內容': 'Confirm', '最後確認一次再送出': 'Please check once more before submitting',
       '返回修改': 'Go back', '送出中…': 'Submitting…', '送出失敗': 'Submission failed',

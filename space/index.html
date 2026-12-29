@@ -4,7 +4,15 @@
 <!-- 先載入後端網址，再載入共用轉接頭（把 google.script.run 轉成 fetch 呼叫 GAS） -->
 <script src="./config.js?v=1"></script>
 <script src="../shared/gas-shim.js?v=3"></script>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<script>
+/* 畫面還沒畫好就先向後端要資料，節省等待。這台裝置有上次的資料時，直接要最新的（true） */
+const SAVE_KEY = 'space_start_v1';
+let saved = null; // { t: 存檔時間, v: 上次的空間與占用資料 }，都是公開資料，不含申請人
+try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); if (!saved || !saved.v || !saved.v.spaces || Date.now() - saved.t > 7 * 864e5) saved = null; } catch (e) { saved = null; }
+const askStart = force => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no).getStart(force));
+let firstCall = askStart(!!saved); firstCall.catch(() => {}); // 失敗由下方 load() 處理
+</script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><!-- 字型在背景載入，不擋畫面 -->
 <style>
 /* =========================================================
    R255 會議室申請單 共用樣式（本檔內嵌，不需另外載入）
@@ -246,30 +254,35 @@ const varies = () => $('vary').checked && picked().length > 1;
 const slots = () => picked().map(d => varies() ? { date: d, ...(times[d] = times[d] || { from: $('st').value, to: $('en').value }) } : { date: d, from: $('st').value, to: $('en').value });
 let busy = {};       // { 'yyyy-MM': [{date, from, to}] }，沒有這個月的鍵代表還沒查到
 let busyErr = false; // 查詢已借用時段失敗
+let sure = false;    // 占用資料是否已和後端確認過。未確認時先顯示上次的資料，但不能送出
+let loadErr = false; // 開頁資料載入失敗
+let gotAt = 0;       // 占用資料是什麼時候讀的
 
 /* 三個畫面加載入中，只顯示其中一個 */
 function show(v) { ['loading', 'pick', 'form', 'done'].forEach(k => { $(k).hidden = k !== v; }); scrollTo(0, 0); }
 
 /* ---------- 選擇空間 ---------- */
 function drawRooms() {
+  if (INFO.temp) { $('rooms').innerHTML = `<p>${loadErr ? '目前無法載入，請稍後重新整理。' : '空間資料載入中'}</p>`; return; }
   $('rooms').innerHTML = INFO.spaces.map(r => `<div class="room"><h2>${esc(r.name)}</h2><p>${esc(placeText(r))}</p><div><span class="tag warn">需院辦審核</span></div><button class="btn" data-r="${esc(r.id)}">申請這個空間</button></div>`).join('')
     || '<p>目前沒有開放申請的空間。</p>';
 }
 const placeText = r => [r.place, r.capacity ? `最多 ${r.capacity} 人` : ''].filter(Boolean).join('，');
 
 /* 依空間設定換掉表單內容；所有規則都來自「空間設定」，沒填的就不顯示 */
-function setRoom(id) {
+function setRoom(id, keep) { // keep：背景更新資料時，保留使用者已經填好的內容
   room = INFO.spaces.find(x => x.id === String(id || '').toUpperCase());
   if (!room) return false;
   document.querySelectorAll('.rn').forEach(x => { x.textContent = room.name; });
-  $('rinfo').textContent = placeText(room); $('rm').value = room.name;
+  $('rinfo').textContent = INFO.temp ? '空間資料載入中' : placeText(room); $('rm').value = room.name;
   $('cap').textContent = room.capacity ? `上限 ${room.capacity} 人` : '';
   $('eqbox').hidden = !room.equipment.length;
   $('optsum').textContent = '聯絡電話、使用人數' + (room.equipment.length ? '、設備' : '');
   $('eq').innerHTML = room.equipment.map(e => `<label class="ck"><input type="checkbox" value="${esc(e)}"><span class="n">${esc(e)}<small></small></span><input class="qty" type="number" min="1" max="999" value="1" inputmode="numeric" aria-label="${esc(e)}需要的數量" hidden></label>`).join('');
   $('rules').innerHTML = [['借用對象', room.campus ? '限校內單位，不外借校外' : ''], ['建議申請時間', room.daysBefore ? `使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['費用', room.fee], ['學生申請', room.student]]
     .filter(x => x[1]).map(x => `<li><span>${x[0]}</span><b>${esc(x[1])}</b></li>`).join('');
-  $('rulestext').textContent = room.rules; $('campusbox').hidden = !room.campus; $('campus').checked = false;
+  $('rulestext').textContent = room.rules; $('campusbox').hidden = !room.campus; $('campus').checked = !!keep && keep.campus;
+  $('agree').disabled = !!INFO.temp; // 規範還沒顯示前不能勾選同意
   $('calhelp').textContent = '灰線表示當天已有部分時段借出。' + '過去的日期不能選。' + (room.daysBefore ? `建議在使用日 ${room.daysBefore} 天前申請。` : '');
   // 時間選項只列開放時段，每 30 分鐘一格
   const t = []; for (let m = mins(room.from); m <= mins(room.to); m += 30) t.push(pad(m / 60 | 0) + ':' + pad(m % 60));
@@ -277,16 +290,29 @@ function setRoom(id) {
   $('st').innerHTML = opt(t.slice(0, -1)); $('en').innerHTML = opt(t.slice(1));
   // 後端沒有回傳天數上限時（舊版後端），當作只能借一天
   $('multi').checked = false; $('multibox').hidden = !(room.maxDays > 1); $('multihelp').textContent = `最多 ${room.maxDays} 天` + (INFO.dayTimes ? '，每天可以不同時間' : '，每天時間相同');
-  $('vary').checked = false; times = {}; day = end = ''; busy = {}; ym = INFO.today.split('-').slice(0, 2).map(Number);
+  $('vary').checked = false; times = {}; day = end = ''; busy = { ...((INFO.busy || {})[room.id] || {}) }; ym = INFO.today.split('-').slice(0, 2).map(Number);
+  if (keep) putBack(keep);
   loadBusy(); render();
   return true;
+}
+/* 記下與放回使用者填到一半的日期、時間、設備。課程名稱等文字欄位不會被重畫，不用處理 */
+function takeDown() {
+  return { day, end, ym, times, multi: $('multi').checked, vary: $('vary').checked, st: $('st').value, en: $('en').value, campus: $('campus').checked,
+    eq: [...$('eq').querySelectorAll('.ck')].map(el => [...el.querySelectorAll('input')]).filter(x => x[0].checked).map(x => [x[0].value, x[1].value]) };
+}
+function putBack(k) {
+  ({ day, end, ym, times } = k); $('multi').checked = k.multi && room.maxDays > 1; $('vary').checked = k.vary; $('st').value = k.st; $('en').value = k.en;
+  if (day && day < INFO.today) day = end = '';
+  $('eq').querySelectorAll('.ck').forEach(el => { const [box, qty] = el.querySelectorAll('input'), x = k.eq.find(y => y[0] === box.value); if (x) { box.checked = true; qty.value = x[1]; } });
 }
 const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
 /* 建議日期：今天加上建議的提前天數。早於這天仍可申請，只顯示提醒 */
 function adviseDay() { const d = new Date(INFO.today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + (room.daysBefore || 0)); return d.toISOString().slice(0, 10); }
 
 /* ---------- 已借用時段 ---------- */
+/* 開頁時已一次帶回四個月，這裡只補更後面的月份。還沒確認前不查，等 apply() 更新後會再呼叫 */
 function loadBusy() {
+  if (!sure) return;
   const id = room.id; busyErr = false;
   // 畫面上的月份，加上所選日期的月份（連續多天可能跨月）
   [...new Set([ym[0] + '-' + pad(ym[1]), ...picked().map(d => d.slice(0, 7))])].filter(k => !busy[k]).forEach(k =>
@@ -307,16 +333,22 @@ function askStock(url, date, from, to) {
 }
 /* 連續多天：每天用當天的時段各問一次，每項設備取最少的那天，才不會有一天不夠。slots：[{date, from, to}] */
 function askStockDays(url, slots) {
-  return Promise.all(slots.map(x => askStock(url, x.date, x.from, x.to))).then(all => all.reduce((a, b) => Object.fromEntries(Object.keys(a).filter(k => k in b).map(k => [k, Math.min(a[k], b[k])]))));
+  return Promise.all(slots.map(x => askSlot(url, x))).then(all => all.reduce((a, b) => Object.fromEntries(Object.keys(a).filter(k => k in b).map(k => [k, Math.min(a[k], b[k])]))));
+}
+/* 同一天同一時段 60 秒內只問一次。多天時改其中一天，其他天不用重查 */
+const asked = {};
+function askSlot(url, x) {
+  const k = [x.date, x.from, x.to].join('|'); if (asked[k] && Date.now() - asked[k].at < 60000) return asked[k].p;
+  const p = askStock(url, x.date, x.from, x.to); asked[k] = { at: Date.now(), p }; p.catch(() => { delete asked[k]; }); return p;
 }
 let stock = { key: '', at: 0, left: null, err: false }; // left：{ 設備ID: 可借數量 }，null 代表還沒查到
 let stockTimer = 0;
-/* 展開「其他需求」且選好時段後才查，避免每次開頁都增加鑰匙系統的負擔。同一時段 60 秒內不重查 */
+/* 選好時段就先在背景查，展開「其他需求」時通常已經有數字。沒展開時只查一次，展開後超過 60 秒才更新 */
 function loadStock() {
   if (!INFO.stock || !room.equipment.length) return;
-  const list = slots(), key = form.ready ? JSON.stringify(list) : '';
+  const list = slots(), key = form.slotOk ? JSON.stringify(list) : '';
   if (key !== stock.key) stock = { key: key, at: 0, left: null, err: false };
-  if (key && $('eqbox').closest('details').open && Date.now() - stock.at > 60000) {
+  if (key && (!stock.at || ($('eqbox').closest('details').open && Date.now() - stock.at > 60000))) {
     stock.at = Date.now(); const mine = stock; clearTimeout(stockTimer);
     stockTimer = setTimeout(() => askStockDays(INFO.stock.url, list).then(v => { mine.left = v; mine.err = false; }, () => { mine.err = !mine.left; })
       .then(() => { if (stock === mine) drawStock(); }), 400); // 連續改時間時，只查最後一次
@@ -345,7 +377,7 @@ function checkSlot(x) {
   if (x.from >= x.to) return ['bad', '結束時間要晚於開始時間'];
   if (x.date === INFO.today && x.from <= new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' })) return ['bad', '開始時間已過'];
   const hit = busyOn(x.date).filter(b => x.from < b.to && x.to > b.from);
-  return hit.length ? ['bad', hit.map(b => `${b.from} 至 ${b.to}`).join('、') + ' 已有人借用'] : ['ok', '可申請'];
+  return hit.length ? ['bad', hit.map(b => `${b.from} 至 ${b.to}`).join('、') + ' 已有人借用'] : sure ? ['ok', '可申請'] : ['', '查詢中']; // 舊資料只能說「有人借」，不能保證「可申請」
 }
 /* 時段條：已借用在前，本次選的在後 */
 const paint = (el, d, x) => drawBar(el, [...(d ? busyOn(d) : []).map(b => ({ from: b.from, to: b.to, cls: 'busy' })), ...(x && x.from && x.to && x.from < x.to ? [{ from: x.from, to: x.to, cls: 'sel' }] : [])]);
@@ -375,8 +407,8 @@ function render() {
   if (rows) drawDays(list2); else paint($('bar'), day, list2[0]);
   const state = list2.map(x => ({ date: x.date, c: checkSlot(x) })), wrong = state.filter(x => x.c[0] === 'bad'), wait = state.find(x => !x.c[0]);
   let bad = '', text = '';
-  if (busyErr) bad = '暫時查不到已借用時段，請重新整理頁面。';
-  else if (!day) text = '選好日期後，會顯示當天已借用的時段';
+  if (busyErr || loadErr) bad = '暫時查不到已借用時段，請重新整理頁面。';
+  else if (!day) text = list ? '選好日期後，會顯示當天已借用的時段' : '正在載入已借用時段，可以先選日期';
   else if (!lastDay()) text = '請在月曆點選結束日期';
   else if (over) bad = `一次最多連續 ${room.maxDays} 天，請重新選擇日期。`;
   else if (wrong.length) { // 多天時指出是哪一天；每天相同而只有部分日期撞期，提示可以只改那幾天
@@ -388,11 +420,11 @@ function render() {
   $('msg').style.cssText = bad ? 'background:var(--out-bg);color:var(--out)' : text ? 'background:var(--field);color:var(--muted)' : '';
   const rush = !!day && !!room.daysBefore && day < adviseDay(); $('rush').hidden = !rush;
   if (rush) $('rush').textContent = `距離使用日不到 ${room.daysBefore} 天，仍可送出申請，但需院辦核准才算借用成功。`;
-  form.ready = !bad && !text; loadStock();
+  form.ready = !bad && !text; form.slotOk = !!day && !!lastDay() && !over && !wrong.length && !INFO.temp && list2.every(x => x.from && x.to); loadStock();
   $('minid').textContent = !day ? '尚未選日期' : many ? `${day.slice(5).replace('-', '/')} 至 ${end.slice(5).replace('-', '/')}，共 ${days.length} 天` : slash(day); $('minit').textContent = varies() ? '每天時間不同' : s && e ? `${s} 至 ${e}` : '';
   $('sumdl').innerHTML = seven();
 }
-const form = { ready: false };
+const form = { ready: false, slotOk: false }; // ready：可以送出；slotOk：時段已選好，可以先查設備數量
 /* 七欄順序與院辦原本的 LINE 格式相同 */
 function seven() {
   const each = t => t && picked().length > 1 ? '每天 ' + t : t;
@@ -415,7 +447,7 @@ function drawOpts(all) {
 }
 function openOpts(on) { $('opts').hidden = !on; $('u').setAttribute('aria-expanded', on); }
 function setDept(v) { $('u').value = v; openOpts(false); deptHelp(); render(); }
-function deptHelp() { const v = $('u').value.trim(); $('uhelp').textContent = v && !known(v) ? '這是名單外的單位，會由院辦確認名稱' : '名單沒有的單位，直接輸入名稱即可'; }
+function deptHelp() { const v = $('u').value.trim(); $('uhelp').textContent = v && !INFO.temp && !known(v) ? '這是名單外的單位，會由院辦確認名稱' : '名單沒有的單位，直接輸入名稱即可'; }
 $('u').onfocus = $('u').onclick = () => { drawOpts(!!known($('u').value)); if (innerWidth < 960) $('u').scrollIntoView({ block: 'start' }); }; // 手機：把欄位捲到上方，選單才不會被底部按鈕擋住
 $('u').oninput = () => { drawOpts(); deptHelp(); };
 $('u').onblur = () => { setTimeout(() => openOpts(false), 150); const k = known($('u').value); if (k) $('u').value = k; };
@@ -462,7 +494,7 @@ $('sid').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); load
 $('sid').oninput = () => { if (who.id && sidKey() !== who.id) { putPerson({ id: '' }); sidHelp(SID_HELP); } };
 
 /* ---------- 其他操作 ---------- */
-$('rooms').onclick = ev => { if (ev.target.dataset.r && setRoom(ev.target.dataset.r)) show('form'); };
+$('rooms').onclick = ev => { if (ev.target.dataset.r && setRoom(ev.target.dataset.r)) { show('form'); if (sure && Date.now() - gotAt > 60000) { sure = false; render(); load(true); } } };
 $('cal').onclick = ev => {
   const d = ev.target.dataset.d; if (!d) return;
   // 多天：第一下選開始日，第二下選結束日；已選完或點到更早的日期，就重新從開始日選
@@ -511,9 +543,43 @@ $('lookform').onsubmit = ev => {
   }).catch(e => { $('qout').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
 };
 
-/* 啟動：網址帶 ?room=R255 會直接進入該空間 */
-api('getSpaces').then(v => {
-  INFO = v; $('testbar').hidden = !v.test; $('idbox').hidden = !v.idLookup; sidHelp(SID_HELP); drawRooms();
-  show(setRoom(new URLSearchParams(location.search).get('room')) ? 'form' : 'pick');
-}).catch(e => { $('loadmsg').textContent = '目前無法載入，請稍後重新整理。' + e.message; });
+/* ---------- 啟動與資料更新 ---------- */
+/* 網址帶 ?room=R255 會直接進入該空間。從 LINE 開啟時，參數可能被包在 liff.state 裡，兩種都要認得 */
+function wantRoom() {
+  const q = new URLSearchParams(location.search), state = q.get('liff.state') || '';
+  return (q.get('room') || new URLSearchParams(state.slice(state.indexOf('?') + 1)).get('room') || '').toUpperCase();
+}
+/* 後端還沒回應時的暫用資料，讓表單先出現，姓名、員編等欄位可以先填 */
+function tempInfo() {
+  const id = wantRoom();
+  return { temp: true, departments: [], stock: null, idLookup: true, dayTimes: true, busy: {},
+    spaces: id ? [{ id, name: '', place: '', capacity: 0, equipment: [], campus: false, daysBefore: 0, maxDays: 1, fee: '', student: '', from: '08:00', to: '22:00', rules: '' }] : [] };
+}
+/* 台北今天的日期，格式 yyyy-MM-dd */
+const localToday = () => new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10); // 台灣固定比世界標準時間快 8 小時
+/* 換上新資料。第一次決定顯示哪個畫面；之後只更新內容，不跳頁、不清掉已填的資料 */
+function apply(v, ok) {
+  const old = INFO, prev = room; INFO = v; sure = ok; loadErr = false;
+  $('testbar').hidden = !v.test; $('idbox').hidden = !v.idLookup; drawRooms();
+  if (!old) { sidHelp(SID_HELP); show(setRoom(wantRoom()) ? 'form' : 'pick'); return; }
+  if (!prev) { if (setRoom(wantRoom())) show('form'); return; } // 上次的資料沒有這個空間，這次有
+  const now = v.spaces.find(x => x.id === prev.id), same = now && JSON.stringify([now, v.stock, v.dayTimes]) === JSON.stringify([prev, old.stock, old.dayTimes]);
+  if (same) { room = now; busy = { ...busy, ...((v.busy || {})[now.id] || {}) }; loadBusy(); render(); }
+  else if (now) setRoom(now.id, takeDown());
+  else { room = null; if (!$('form').hidden) show('pick'); } // 這個空間已關閉申請
+  deptHelp();
+}
+/* 向後端要資料。先拿到的若是較舊的快取，就先顯示，再要一次最新的 */
+function load(force, call) {
+  return (call || askStart(force)).catch(e => {
+    if (/不支援/.test(e.message)) return api('getSpaces').then(v => ({ ...v, busy: {}, age: 0 })); // 後端退回舊版時，改用舊的方式
+    return new Promise(r => setTimeout(r, 1500)).then(() => askStart(force)); // 網路不穩時自動再試一次
+  }).then(v => {
+    gotAt = Date.now() - v.age * 1000; const ok = force || v.age <= 60; apply(v, ok);
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ t: Date.now(), v })); } catch (e) {} // 無痕模式可能不能存，略過即可
+    if (!ok) return load(true);
+  }).catch(e => { console.error(e); loadErr = true; drawRooms(); if (room) { if (INFO.temp) $('rinfo').textContent = '目前無法載入，請稍後重新整理。'; render(); } });
+}
+apply({ ...(saved ? saved.v : tempInfo()), today: localToday() }, false);
+load(!!saved, firstCall);
 </script></body></html>

@@ -69,7 +69,9 @@ textarea{height:76px;padding:12px 14px;resize:vertical;display:block}
 .eq{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ck{display:flex;gap:10px;align-items:flex-start;font-size:15px;min-height:44px;padding:10px 12px;background:var(--field);cursor:pointer}
 .ck input{width:18px;height:18px;accent-color:var(--navy);margin-top:2px;flex:none}
-.eq{align-items:start}.ck .n{flex:1;min-width:0}.ck small{display:block;font-size:13px;color:var(--muted)}.ck small.few{color:var(--out)}
+/* 設備格固定同樣高度：名稱和數量各一行，數量欄出現時也不會撐高 */
+.eq{grid-auto-rows:64px;margin-top:10px}.eq .ck{align-items:center;padding:0 12px}.eq .ck input{margin-top:0}
+.ck .n{flex:1;min-width:0}.eq .n,.eq small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ck small{display:block;height:20px;font-size:13px;color:var(--muted)}.ck small.few{color:var(--out)}
 .ck input.qty{width:64px;height:36px;margin:0;padding:0 8px;text-align:center;background:#fff}
 @media(max-width:480px){.eq{grid-template-columns:1fr}}
 .rush{background:var(--warn-bg);color:var(--warn);padding:12px 14px;margin-top:8px;font-size:14px}
@@ -168,7 +170,7 @@ summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
     <section class="card"><details><summary><span>其他需求（選填）<small id="optsum"></small></span></summary>
       <div class="g3"><div class="f"><label for="t">聯絡電話或分機</label><input id="t" type="tel" maxlength="30" autocomplete="tel"></div>
       <div class="f"><label for="c">使用人數</label><input id="c" type="number" min="1" inputmode="numeric"><p class="help" id="cap"></p></div></div>
-      <div class="f" id="eqbox"><span class="lab">設備需求</span><div class="eq" id="eq"></div><p class="help" id="eqhelp"></p></div></details>
+      <div class="f" id="eqbox"><span class="lab">設備需求</span><p class="help" id="eqhelp"></p><div class="eq" id="eq"></div></div></details>
     </section>
     <section class="card"><h2><em>3</em>借用規範</h2>
       <ul class="rules" id="rules"></ul><p class="rules-text" id="rulestext"></p>
@@ -294,10 +296,10 @@ function drawStock() {
     const left = it && stock.left ? stock.left[it.id] : undefined;
     qty.hidden = !box.checked;
     const over = box.checked && left !== undefined && Number(qty.value) > left;
-    note.textContent = left === undefined ? '' : over ? `可借 ${left} ${it.unit}，需要的數量超過` : left ? `可借 ${left} ${it.unit}` : '這個時段已借完';
+    note.textContent = left === undefined ? (!it || !stock.key ? '' : stock.err || stock.left ? '查不到數量' : '查詢中') : over ? `可借 ${left} ${it.unit}，不足` : left ? `可借 ${left} ${it.unit}` : '這個時段已借完';
     note.className = over || left === 0 ? 'few' : '';
   });
-  $('eqhelp').textContent = (!INFO.stock ? '' : !stock.key ? '選好日期和時間後，會顯示可借數量。' : stock.err ? '暫時查不到可借數量，仍可填寫需求。' : !stock.left ? '正在查詢可借數量。' : '數量為目前查詢結果，未替您保留。') + '這裡只登記需求，請以院辦通知為準。';
+  $('eqhelp').textContent = (!INFO.stock ? '' : !stock.key ? '請先選擇日期與時間，才會顯示可借數量。' : stock.err ? '暫時查不到可借數量，仍可填寫需求。' : !stock.left ? '正在查詢可借數量。' : '數量為目前查詢結果，未替您保留。') + '這裡只登記需求，請以院辦通知為準。';
 }
 
 /* ---------- 重畫月曆、時段條、提示與摘要 ---------- */

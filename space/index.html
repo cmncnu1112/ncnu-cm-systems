@@ -69,6 +69,7 @@ textarea{height:76px;padding:12px 14px;resize:vertical;display:block}
 .eq{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ck{display:flex;gap:10px;align-items:flex-start;font-size:15px;min-height:44px;padding:10px 12px;background:var(--field);cursor:pointer}
 .ck input{width:18px;height:18px;accent-color:var(--navy);margin-top:2px;flex:none}
+.rush{background:var(--warn-bg);color:var(--warn);padding:12px 14px;margin-top:8px;font-size:14px}
 .rules{list-style:none}.rules li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:center}
 .sum{background:#fff;position:sticky;bottom:0;padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}
 .sum h2,.sum dl,.sum .help{display:none}.sum .mini{font-size:13px;color:var(--muted)}.sum .mini b{display:block;font-size:15px;color:var(--ink)}
@@ -149,7 +150,7 @@ summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
         <div class="legend"><span>可申請</span><span class="b">已借用</span><span class="s">您選的時段</span></div>
         <div class="two f"><div><label class="lab" for="st">開始時間 *</label><select id="st"></select></div>
         <div><label class="lab" for="en">結束時間 *</label><select id="en"></select></div></div>
-        <p class="good" id="msg" role="status"></p></div></div>
+        <p class="good" id="msg" role="status"></p><p class="rush" id="rush" role="status" hidden></p></div></div>
     </section>
     <section class="card"><h2><em>2</em>申請資料</h2>
       <div><label class="lab" for="p">課程名稱/活動名稱 *</label><input id="p" type="text" maxlength="80"></div>
@@ -233,21 +234,21 @@ function setRoom(id) {
   $('eqbox').hidden = !room.equipment.length;
   $('optsum').textContent = '聯絡電話、使用人數' + (room.equipment.length ? '、設備' : '');
   $('eq').innerHTML = room.equipment.map(e => `<label class="ck"><input type="checkbox" value="${esc(e)}">${esc(e)}</label>`).join('');
-  $('rules').innerHTML = [['借用對象', room.campus ? '限校內單位，不外借校外' : ''], ['申請期限', room.daysBefore ? `最晚使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['費用', room.fee], ['學生申請', room.student]]
+  $('rules').innerHTML = [['借用對象', room.campus ? '限校內單位，不外借校外' : ''], ['建議申請時間', room.daysBefore ? `使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['費用', room.fee], ['學生申請', room.student]]
     .filter(x => x[1]).map(x => `<li><span>${x[0]}</span><b>${esc(x[1])}</b></li>`).join('');
   $('rulestext').textContent = room.rules; $('campusbox').hidden = !room.campus; $('campus').checked = false;
-  $('calhelp').textContent = '灰線表示當天已有部分時段借出。' + (room.daysBefore ? `最晚要在使用日 ${room.daysBefore} 天前申請，目前最早可選 ${slash(minDay())}。` : '過去的日期不能選。');
+  $('calhelp').textContent = '灰線表示當天已有部分時段借出。' + '過去的日期不能選。' + (room.daysBefore ? `建議在使用日 ${room.daysBefore} 天前申請。` : '');
   // 時間選項只列開放時段，每 30 分鐘一格
   const t = []; for (let m = mins(room.from); m <= mins(room.to); m += 30) t.push(pad(m / 60 | 0) + ':' + pad(m % 60));
   $('st').innerHTML = '<option value="">請選擇</option>' + t.slice(0, -1).map(x => `<option>${x}</option>`).join('');
   $('en').innerHTML = '<option value="">請選擇</option>' + t.slice(1).map(x => `<option>${x}</option>`).join('');
-  day = ''; busy = {}; ym = minDay().split('-').slice(0, 2).map(Number);
+  day = ''; busy = {}; ym = INFO.today.split('-').slice(0, 2).map(Number);
   loadBusy(); render();
   return true;
 }
 const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
-/* 最早可選日期：今天加上申請期限 */
-function minDay() { const d = new Date(INFO.today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + (room.daysBefore || 0)); return d.toISOString().slice(0, 10); }
+/* 建議日期：今天加上建議的提前天數。早於這天仍可申請，只顯示提醒 */
+function adviseDay() { const d = new Date(INFO.today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + (room.daysBefore || 0)); return d.toISOString().slice(0, 10); }
 
 /* ---------- 已借用時段 ---------- */
 function loadBusy() {
@@ -260,7 +261,7 @@ function loadBusy() {
 
 /* ---------- 重畫月曆、時段條、提示與摘要 ---------- */
 function render() {
-  const [y, m] = ym, first = `${y}-${pad(m)}`, list = busy[first], min = minDay();
+  const [y, m] = ym, first = `${y}-${pad(m)}`, list = busy[first], min = INFO.today;
   $('ym').textContent = `${y} 年 ${m} 月`;
   $('prev').disabled = first <= min.slice(0, 7);
   $('cal').innerHTML = [...'日一二三四五六'].map(w => `<span>${w}</span>`).join('') + '<span></span>'.repeat(new Date(y, m - 1, 1).getDay()) +
@@ -275,9 +276,12 @@ function render() {
   else if (!mine) text = '正在查詢已借用時段';
   else if (!s || !e) text = '請選擇開始和結束時間';
   else if (s >= e) bad = '結束時間要晚於開始時間。';
+  else if (day === INFO.today && s <= new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' })) bad = '開始時間已過，請重新選擇。';
   else if (today.some(b => s < b.to && e > b.from)) bad = '這個時段已有人借用，請改選其他時間。';
   $('msg').textContent = bad || text || `${s} 至 ${e} 目前可申請`;
   $('msg').style.cssText = bad ? 'background:var(--out-bg);color:var(--out)' : text ? 'background:var(--field);color:var(--muted)' : '';
+  const rush = !!day && !!room.daysBefore && day < adviseDay(); $('rush').hidden = !rush;
+  if (rush) $('rush').textContent = `距離使用日不到 ${room.daysBefore} 天，仍可送出申請，但需院辦核准才算借用成功。`;
   form.ready = !bad && !text;
   $('minid').textContent = day ? slash(day) : '尚未選日期'; $('minit').textContent = s && e ? `${s} 至 ${e}` : '';
   $('sumdl').innerHTML = seven();

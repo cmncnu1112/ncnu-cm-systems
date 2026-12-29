@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管院特殊空間借用申請</title>
+<!-- 先載入後端網址，再載入共用轉接頭（把 google.script.run 轉成 fetch 呼叫 GAS） -->
+<script src="./config.js?v=1"></script>
+<script src="../shared/gas-shim.js?v=3"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* =========================================================
+   R255 會議室申請單 共用樣式（本檔內嵌，不需另外載入）
+   色票沿用「管院系統起手模板 V2.5.6」，與鑰匙系統同一套外觀
+   ========================================================= */
+:root{
+  --navy:#1e3a8a;--navy-dark:#172b66;--navy-soft:#e8eefc;--amber:#d97706;      /* 品牌色 */
+  --bg:#f4f4f4;--layer:#fff;--field:#f4f4f4;--active:#e0e0e0;                  /* 底色 */
+  --line:#e0e0e0;--strong:#8d8d8d;--ink:#161616;--muted:#525252;--helper:#6f6f6f;
+  --ok-bg:#defbe6;--ok:#0e6027;--out-bg:#fff1f1;--out:#a2191f;--warn-bg:#fcf4d6;--warn:#684e00;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body,button,input,select,textarea{font-family:"IBM Plex Sans",Inter,"Microsoft JhengHei","微軟正黑體","Noto Sans TC","Noto Sans CJK TC",sans-serif;letter-spacing:.16px}
+body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5}
+b,h1,h2,h3{font-weight:600}
+/* 輸入元件：灰底、只有底線；字級 16px 可避免 iPhone 點選時自動放大 */
+input[type=text],input[type=tel],input[type=email],input[type=number],select,textarea{width:100%;height:48px;border:0;border-bottom:1px solid var(--strong);border-radius:0;background:var(--field);color:var(--ink);font-size:16px;padding:0 14px}
+textarea{height:76px;padding:12px 14px;resize:vertical;display:block}
+:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+.btn{height:48px;padding:0 24px;border:0;background:var(--navy);color:#fff;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--navy);border:1px solid var(--navy)}
+.btn.danger{background:transparent;color:#da1e28;border:1px solid #da1e28}
+.tag{display:inline-block;height:24px;line-height:24px;padding:0 8px;font-size:12px;white-space:nowrap;background:var(--active)}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}.tag.out{background:var(--out-bg);color:var(--out)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}.tag.navy{background:var(--navy-soft);color:var(--navy)}
+/* 時段條：08:00 到 22:00，每格 30 分鐘，共 28 格 */
+.bar{display:grid;grid-template-columns:repeat(28,1fr);height:40px;border:1px solid var(--strong);background:#fff}
+.bar i{border-left:1px solid transparent}.bar i:nth-child(4n+1):not(:first-child){border-left-color:#c6c6c6}
+.bar i.busy{background:repeating-linear-gradient(135deg,#c6c6c6 0 4px,#e0e0e0 4px 8px)}
+.bar i.sel{background:var(--navy)}.bar i.pend{background:#f1c21b}
+.scale{display:grid;grid-template-columns:repeat(7,1fr);font-size:12px;color:var(--helper);margin-top:4px;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted);margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:1px solid var(--strong);background:#fff}
+.legend .b::before{background:repeating-linear-gradient(135deg,#c6c6c6 0 3px,#e0e0e0 3px 6px)}
+.legend .s::before{background:var(--navy);border-color:var(--navy)}.legend .p::before{background:#f1c21b}
+
+/* 手機為預設版面；寬度 960px 以上切換成網頁版雙欄 */
+.head{background:#fff;border-bottom:1px solid var(--line);padding:18px 20px}
+.head small{color:var(--navy);font-size:12px;font-weight:600}
+.head h1{font-size:22px;line-height:1.35}.head p{color:var(--muted);font-size:14px}
+.wrap{padding:16px;display:grid;gap:16px;max-width:1200px;margin:auto}
+.card{background:#fff;padding:20px 16px}
+.card h2{font-size:18px;display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.card h2 em{font-style:normal;width:30px;height:30px;border-radius:50%;background:var(--navy);color:#fff;font-size:15px;display:grid;place-items:center;flex:none}
+.notice{background:var(--warn-bg);border-left:3px solid var(--amber);padding:12px 16px;font-size:14px}
+.f{margin-top:16px}.f>label,.lab{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.help{font-size:13px;color:var(--helper);margin-top:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--active);padding:4px}
+.seg button{height:44px;border:0;background:none;font-size:15px;color:var(--muted);cursor:pointer}
+.seg .on{background:#fff;color:var(--navy);font-weight:600}
+/* 月曆 */
+.cal-h{display:flex;justify-content:space-between;align-items:center;font-weight:600;margin-bottom:6px}
+.cal-h button{width:44px;height:40px;border:0;background:var(--field);color:var(--navy);font-size:18px;cursor:pointer}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-variant-numeric:tabular-nums}
+.cal span{font-size:12px;color:var(--helper);padding:6px 0}
+.cal button{height:44px;border:0;background:none;font-size:15px;cursor:pointer;color:var(--ink)}
+.cal button.part{background:linear-gradient(#8d8d8d,#8d8d8d) center 84%/18px 3px no-repeat}
+.cal button.on{background:var(--navy);color:#fff;font-weight:600;box-shadow:none}
+.day{margin:20px 0 8px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.good{background:var(--ok-bg);color:var(--ok);padding:10px 14px;font-size:14px;margin-top:12px}
+.eq{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ck{display:flex;gap:10px;align-items:flex-start;font-size:15px;min-height:44px;padding:10px 12px;background:var(--field);cursor:pointer}
+.ck input{width:18px;height:18px;accent-color:var(--navy);margin-top:2px;flex:none}
+.rules{list-style:none}.rules li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:center}
+.sum{background:#fff;position:sticky;bottom:0;padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.sum h2,.sum dl,.sum .help{display:none}.sum .mini{font-size:13px;color:var(--muted)}.sum .mini b{display:block;font-size:15px;color:var(--ink)}
+dl{display:grid;grid-template-columns:144px 1fr;font-size:15px}dt,dd{padding:9px 0;border-bottom:1px solid var(--line)}dt{color:var(--muted);word-break:keep-all}
+/* 選擇空間 */
+.rooms{display:grid;gap:16px}.room{background:#fff;padding:20px;display:grid;gap:12px;align-content:start}
+.room h2{font-size:20px}.room p{color:var(--muted)}.room .btn{width:100%}.room.demo{background:transparent;border:1px dashed var(--strong)}
+.lead{font-size:18px;font-weight:600}
+.picked{background:#fff;border-left:4px solid var(--navy);padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.picked b{font-size:18px;display:block}.picked span{color:var(--muted);font-size:14px}.picked .btn{padding:0 16px}
+.cal button:disabled{color:#b0b0b0;text-decoration:line-through;cursor:not-allowed}.cal-h button:disabled{color:#c6c6c6;cursor:not-allowed}
+.big{font-size:18px}input[readonly]{background:var(--navy-soft);border-bottom-color:transparent;font-weight:600}
+details>summary{cursor:pointer;font-size:16px;font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details>summary::after{content:"展開";color:var(--navy);font-size:14px}details[open]>summary::after{content:"收合"}
+summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
+
+#u{scroll-margin-top:40px}
+/* 系所欄：同一個輸入框可選名單，也可直接打字 */
+.combo{position:relative}.opts{position:absolute;z-index:5;left:0;right:0;top:100%;background:#fff;border:1px solid var(--strong);max-height:264px;overflow:auto;box-shadow:0 8px 20px rgba(0,0,0,.15)}
+.opts button{display:block;width:100%;min-height:44px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);background:#fff;text-align:left;font-size:16px;color:var(--ink);cursor:pointer}
+.opts button:hover,.opts button.cur{background:var(--navy-soft)}.opts .new{color:var(--navy);font-weight:600}
+.err{background:var(--out-bg);color:var(--out);padding:12px 14px;margin-top:12px;font-size:15px}
+.btn:disabled{background:#c6c6c6;color:#6f6f6f;cursor:not-allowed}
+[hidden]{display:none!important}
+.testbar{background:#161616;color:#fff;text-align:center;font-size:13px;padding:6px 12px}
+.hp{position:absolute;left:-9999px}
+.rules-text{white-space:pre-line;font-size:15px;margin-bottom:12px}
+.steps .bad{border-color:#da1e28;color:var(--ink)}
+.look{display:grid;gap:12px}
+@media(min-width:960px){.look{grid-template-columns:1fr 1fr auto;align-items:end}}
+/* 送出後畫面 */
+.done{max-width:760px;width:100%;margin:auto;display:grid;gap:16px}
+.done .top{padding:24px 20px;background:#fff;border-top:4px solid var(--amber)}
+.done .top h2{font-size:24px;margin:10px 0 4px;display:block}
+.no{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);font-size:14px;margin-top:20px}
+.steps div{border-top:4px solid var(--line);padding-top:8px;color:var(--helper)}.steps .y{border-color:var(--navy);color:var(--ink)}.steps .w{border-color:var(--amber);color:var(--ink)}
+.steps small{display:block;color:var(--helper)}
+.acts{display:grid;gap:10px}
+@media(min-width:960px){
+  .head{padding:22px 0}.head>div{max-width:1200px;margin:auto;padding:0 16px}.head h1{font-size:26px}
+  .wrap.form{grid-template-columns:minmax(0,1fr) 340px;align-items:start;padding-top:24px}
+  .notice{grid-column:1/-1}.main{display:grid;gap:16px}.card{padding:24px}
+  .pick{display:grid;grid-template-columns:320px 1fr;gap:32px}.pick .day{margin-top:8px}.cal button{height:40px}
+  .g3{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.eq{grid-template-columns:repeat(3,1fr)}
+  .sum{display:block;top:24px;bottom:auto;padding:24px;border:0}.sum h2{display:block;font-size:18px;margin-bottom:8px}.sum dl{display:grid;grid-template-columns:84px 1fr;font-size:14px}.sum .help{display:block}.sum .mini{display:none}.sum .btn{width:100%;margin-top:20px}
+  .rooms{grid-template-columns:repeat(3,1fr)}.picked{grid-column:1/-1;padding:16px 24px}
+  .done .top,.done .card{padding:32px}.acts{grid-template-columns:auto auto 1fr}
+}
+@media(max-width:959px){.main{display:grid;gap:16px}.wrap.form{padding-bottom:0}.sum{margin:0 -16px}}
+</style></head><body>
+<div class="testbar" id="testbar" hidden>測試模式：資料不會進入正式課表，也不會寄信</div>
+<header class="head"><div><small>暨大管理學院</small><h1>特殊空間借用申請</h1><p>需經院辦審核的空間，請在這裡申請</p></div></header>
+<div class="wrap" id="loading"><p class="lead" id="loadmsg" role="status">載入中，請稍候</p></div>
+
+<!-- ===== 畫面一：選擇空間、查進度 ===== -->
+<div class="wrap" id="pick" hidden>
+  <p class="lead">請選擇要申請的空間</p><div class="rooms" id="rooms"></div>
+  <section class="card"><details id="lookbox"><summary><span>查詢申請進度<small>需要申請編號和申請時填的 Email</small></span></summary>
+    <form class="look f" id="lookform"><div><label class="lab" for="qno">申請編號</label><input id="qno" type="text" autocomplete="off" placeholder="例如 R255-20270113-01"></div>
+    <div><label class="lab" for="qmail">Email</label><input id="qmail" type="email" autocomplete="email"></div><button class="btn">查詢</button></form>
+    <div id="qout" role="status"></div></details></section>
+</div>
+
+<!-- ===== 畫面二：申請表單 ===== -->
+<form class="wrap form" id="form" hidden novalidate>
+  <div class="picked"><div><b class="rn"></b><span id="rinfo"></span></div><button type="button" class="btn ghost" id="change">更換空間</button></div>
+  <div class="notice"><b>送出後需經院辦核准，才算借用成功。</b>審核結果會寄到您的 Email。</div>
+  <div class="main">
+    <section class="card"><h2><em>1</em>日期與時間</h2>
+      <div class="pick"><div>
+        <div class="cal-h"><button type="button" id="prev" aria-label="上個月">‹</button><span id="ym"></span><button type="button" id="next" aria-label="下個月">›</button></div>
+        <div class="cal" id="cal"></div>
+        <p class="help" id="calhelp">灰線表示當天已有部分時段借出。過去的日期不能選。</p></div>
+      <div><div class="day"><b id="dayTxt" class="big">請先選擇日期</b></div>
+        <div class="bar" id="bar"></div>
+        <div class="scale"><span>08</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+        <div class="legend"><span>可申請</span><span class="b">已借用</span><span class="s">您選的時段</span></div>
+        <div class="two f"><div><label class="lab" for="st">開始時間 *</label><select id="st"></select></div>
+        <div><label class="lab" for="en">結束時間 *</label><select id="en"></select></div></div>
+        <p class="good" id="msg" role="status"></p></div></div>
+    </section>
+    <section class="card"><h2><em>2</em>申請資料</h2>
+      <div><label class="lab" for="p">課程名稱/活動名稱 *</label><input id="p" type="text" maxlength="80"></div>
+      <div class="g3">
+      <div class="f"><label for="u">系所 *</label><div class="combo"><input id="u" type="text" maxlength="30" autocomplete="off" placeholder="點選，或直接輸入" role="combobox" aria-expanded="false" aria-controls="opts"><div class="opts" id="opts" hidden></div></div>
+        <p class="help" id="uhelp">名單沒有的單位，直接輸入名稱即可</p></div>
+      <div class="f"><label for="n">授課教師/借用人 *</label><input id="n" type="text" maxlength="30" autocomplete="name"></div>
+      <div class="f"><label for="rm">教室</label><input id="rm" type="text" readonly><p class="help">依您選的空間自動帶入</p></div>
+      <div class="f"><label for="m">Email *</label><input id="m" type="email" maxlength="100" autocomplete="email"><p class="help">用來通知審核結果</p></div></div>
+      <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    </section>
+    <section class="card"><details><summary><span>其他需求（選填）<small id="optsum"></small></span></summary>
+      <div class="g3"><div class="f"><label for="t">聯絡電話或分機</label><input id="t" type="tel" maxlength="30" autocomplete="tel"></div>
+      <div class="f"><label for="c">使用人數</label><input id="c" type="number" min="1" inputmode="numeric"><p class="help" id="cap"></p></div></div>
+      <div class="f" id="eqbox"><span class="lab">設備需求</span><div class="eq" id="eq"></div></div></details>
+    </section>
+    <section class="card"><h2><em>3</em>借用規範</h2>
+      <ul class="rules" id="rules"></ul><p class="rules-text" id="rulestext"></p>
+      <label class="ck"><input type="checkbox" id="agree">我已閱讀並同意此空間的借用規範</label>
+    </section>
+  </div>
+  <aside class="sum"><h2>申請摘要</h2><dl id="sumdl"></dl>
+    <div class="mini"><span id="minid"></span><b id="minit"></b></div>
+    <button class="btn" id="send">送出申請</button><p class="help">送出後狀態為「待審核」，尚未保留時段。</p></aside>
+  <p class="err" id="err" role="alert" hidden></p>
+</form>
+
+<!-- ===== 畫面三：送出後待審核 ===== -->
+<div class="wrap" id="done" hidden><div class="done">
+  <section class="top"><span class="tag warn">待審核</span><h2>已收到您的申請</h2><p>目前尚未借用成功，請等候院辦審核。</p>
+    <div class="steps"><div class="y">已送出</div><div class="w">院辦審核<small>進行中</small></div><div>通知結果<small>寄至 Email</small></div></div></section>
+  <section class="card"><span class="lab">申請編號</span><p class="no" id="no"></p><dl id="donedl" style="margin-top:12px"></dl>
+    <p class="help" style="margin-top:14px">可用申請編號和 Email 在本頁查進度。需要修改或取消時，請聯絡管院院辦。</p></section>
+  <div class="acts"><button class="btn" id="copy">複製申請編號</button><button class="btn ghost" id="again">再申請一筆</button></div>
+</div></div>
+<script>
+/* 時段條共用函式：把 HH:MM 區間畫成 28 格（08:00 到 22:00） */
+const toSlot = t => { const [h, m] = t.split(':').map(Number); return (h - 8) * 2 + m / 30; };
+// el：容器；ranges：[{from, to, cls}]，cls 可用 busy（已借用）、sel（本次）、pend（他件待審）
+function drawBar(el, ranges) {
+  el.innerHTML = Array.from({ length: 28 }, (_, i) => {
+    const hit = ranges.find(r => i >= toSlot(r.from) && i < toSlot(r.to));
+    return `<i class="${hit ? hit.cls : ''}"></i>`;
+  }).join('');
+}
+
+/* ============================================================
+ * 申請頁程式。所有規則以後端檢查為準，這裡只負責提早提醒
+ * ============================================================ */
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+// 所有來自後端或使用者的文字，放進 HTML 前都要先跳脫
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const week = d => '日一二三四五六'[new Date(d + 'T00:00').getDay()];
+const slash = d => d ? `${d.replaceAll('-', '/')}（${week(d)}）` : '';
+// 呼叫後端，包成 Promise
+const api = (fn, ...a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...a));
+
+let INFO = null, room = null, day = '', ym = [];
+let busy = {};       // { 'yyyy-MM': [{date, from, to}] }，沒有這個月的鍵代表還沒查到
+let busyErr = false; // 查詢已借用時段失敗
+
+/* 三個畫面加載入中，只顯示其中一個 */
+function show(v) { ['loading', 'pick', 'form', 'done'].forEach(k => { $(k).hidden = k !== v; }); scrollTo(0, 0); }
+
+/* ---------- 選擇空間 ---------- */
+function drawRooms() {
+  $('rooms').innerHTML = INFO.spaces.map(r => `<div class="room"><h2>${esc(r.name)}</h2><p>${esc(placeText(r))}</p><div><span class="tag warn">需院辦審核</span></div><button class="btn" data-r="${esc(r.id)}">申請這個空間</button></div>`).join('')
+    || '<p>目前沒有開放申請的空間。</p>';
+}
+const placeText = r => [r.place, r.capacity ? `最多 ${r.capacity} 人` : ''].filter(Boolean).join('，');
+
+/* 依空間設定換掉表單內容；所有規則都來自「空間設定」，沒填的就不顯示 */
+function setRoom(id) {
+  room = INFO.spaces.find(x => x.id === String(id || '').toUpperCase());
+  if (!room) return false;
+  document.querySelectorAll('.rn').forEach(x => { x.textContent = room.name; });
+  $('rinfo').textContent = placeText(room); $('rm').value = room.name;
+  $('cap').textContent = room.capacity ? `上限 ${room.capacity} 人` : '';
+  $('eqbox').hidden = !room.equipment.length;
+  $('optsum').textContent = '聯絡電話、使用人數' + (room.equipment.length ? '、設備' : '');
+  $('eq').innerHTML = room.equipment.map(e => `<label class="ck"><input type="checkbox" value="${esc(e)}">${esc(e)}</label>`).join('');
+  $('rules').innerHTML = [['申請期限', room.daysBefore ? `使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['外系收費', room.fee], ['學生申請', room.student]]
+    .filter(x => x[1]).map(x => `<li><span>${x[0]}</span><b>${esc(x[1])}</b></li>`).join('');
+  $('rulestext').textContent = room.rules;
+  // 時間選項只列開放時段，每 30 分鐘一格
+  const t = []; for (let m = mins(room.from); m <= mins(room.to); m += 30) t.push(pad(m / 60 | 0) + ':' + pad(m % 60));
+  $('st').innerHTML = '<option value="">請選擇</option>' + t.slice(0, -1).map(x => `<option>${x}</option>`).join('');
+  $('en').innerHTML = '<option value="">請選擇</option>' + t.slice(1).map(x => `<option>${x}</option>`).join('');
+  day = ''; busy = {}; ym = minDay().split('-').slice(0, 2).map(Number);
+  loadBusy(); render();
+  return true;
+}
+const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
+/* 最早可選日期：今天加上申請期限 */
+function minDay() { const d = new Date(INFO.today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + (room.daysBefore || 0)); return d.toISOString().slice(0, 10); }
+
+/* ---------- 已借用時段 ---------- */
+function loadBusy() {
+  const key = ym[0] + '-' + pad(ym[1]), id = room.id;
+  if (busy[key]) return;
+  busyErr = false;
+  api('getBusy', id, key).then(v => { if (room.id === id) { busy[key] = v; render(); } })
+    .catch(() => { if (room.id === id) { busyErr = true; render(); } });
+}
+
+/* ---------- 重畫月曆、時段條、提示與摘要 ---------- */
+function render() {
+  const [y, m] = ym, first = `${y}-${pad(m)}`, list = busy[first], min = minDay();
+  $('ym').textContent = `${y} 年 ${m} 月`;
+  $('prev').disabled = first <= min.slice(0, 7);
+  $('cal').innerHTML = [...'日一二三四五六'].map(w => `<span>${w}</span>`).join('') + '<span></span>'.repeat(new Date(y, m - 1, 1).getDay()) +
+    Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => { const d = `${first}-${pad(i + 1)}`;
+      return `<button type="button" data-d="${d}" aria-label="${m} 月 ${i + 1} 日" ${d < min ? 'disabled' : ''} class="${d === day ? 'on' : (list || []).some(b => b.date === d) ? 'part' : ''}">${i + 1}</button>`; }).join('');
+  const s = $('st').value, e = $('en').value, mine = busy[day.slice(0, 7)], today = (mine || []).filter(b => b.date === day);
+  if (day) { const [a, b, c] = day.split('-').map(Number); $('dayTxt').textContent = `${a} 年 ${b} 月 ${c} 日（星期${week(day)}）`; } else $('dayTxt').textContent = '請先選擇日期';
+  drawBar($('bar'), [...today.map(b => ({ from: b.from, to: b.to, cls: 'busy' })), ...(s && e && s < e ? [{ from: s, to: e, cls: 'sel' }] : [])]);
+  let bad = '', text = '';
+  if (busyErr) bad = '暫時查不到已借用時段，請重新整理頁面。';
+  else if (!day) text = '選好日期後，會顯示當天已借用的時段';
+  else if (!mine) text = '正在查詢已借用時段';
+  else if (!s || !e) text = '請選擇開始和結束時間';
+  else if (s >= e) bad = '結束時間要晚於開始時間。';
+  else if (today.some(b => s < b.to && e > b.from)) bad = '這個時段已有人借用，請改選其他時間。';
+  $('msg').textContent = bad || text || `${s} 至 ${e} 目前可申請`;
+  $('msg').style.cssText = bad ? 'background:var(--out-bg);color:var(--out)' : text ? 'background:var(--field);color:var(--muted)' : '';
+  form.ready = !bad && !text;
+  $('minid').textContent = day ? slash(day) : '尚未選日期'; $('minit').textContent = s && e ? `${s} 至 ${e}` : '';
+  $('sumdl').innerHTML = seven();
+}
+const form = { ready: false };
+/* 七欄順序與院辦原本的 LINE 格式相同 */
+function seven() {
+  return [['課程名稱/<wbr>活動名稱', $('p').value], ['系所', $('u').value], ['授課教師/<wbr>借用人', $('n').value], ['日期', slash(day)], ['教室', room.name], ['開始時間', $('st').value], ['結束時間', $('en').value]]
+    .map(x => `<dt>${x[0]}</dt><dd>${esc(x[1]) || '<span style="color:var(--helper)">未填</span>'}</dd>`).join('');
+}
+
+/* ---------- 系所欄：名單可選，也可直接輸入 ---------- */
+let cur = -1;
+const key = v => String(v).normalize('NFKC').replace(/\s/g, '').replace(/臺/g, '台').toUpperCase();
+const known = v => INFO.departments.find(d => key(d) === key(v));
+/* 打簡稱或全名都找得到：短的每個字依序出現在長的裡面 */
+function like(a, b) { a = key(a); b = key(b); if (a.length > b.length) [a, b] = [b, a]; let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; }
+function drawOpts(all) {
+  const v = $('u').value.trim(), hit = INFO.departments.filter(d => all || !v || like(v, d));
+  $('opts').innerHTML = hit.map(d => `<button type="button" tabindex="-1" data-v="${esc(d)}">${esc(d)}</button>`).join('') +
+    (v && !known(v) ? `<button type="button" tabindex="-1" class="new" data-v="${esc(v)}">使用「${esc(v)}」</button>` : '');
+  cur = -1; openOpts(!!$('opts').innerHTML);
+}
+function openOpts(on) { $('opts').hidden = !on; $('u').setAttribute('aria-expanded', on); }
+function setDept(v) { $('u').value = v; openOpts(false); deptHelp(); render(); }
+function deptHelp() { const v = $('u').value.trim(); $('uhelp').textContent = v && !known(v) ? '這是名單外的單位，會由院辦確認名稱' : '名單沒有的單位，直接輸入名稱即可'; }
+$('u').onfocus = $('u').onclick = () => { drawOpts(!!known($('u').value)); if (innerWidth < 960) $('u').scrollIntoView({ block: 'start' }); }; // 手機：把欄位捲到上方，選單才不會被底部按鈕擋住
+$('u').oninput = () => { drawOpts(); deptHelp(); };
+$('u').onblur = () => { setTimeout(() => openOpts(false), 150); const k = known($('u').value); if (k) $('u').value = k; };
+$('u').onkeydown = ev => {
+  const b = [...$('opts').children];
+  if (ev.key === 'Escape') openOpts(false);
+  if (ev.key === 'Enter' && !$('opts').hidden) { ev.preventDefault(); if (b[cur]) setDept(b[cur].dataset.v); else openOpts(false); }
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if ($('opts').hidden) return drawOpts(true);
+    cur = (cur + (ev.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length; b.forEach((x, i) => x.classList.toggle('cur', i === cur)); b[cur].scrollIntoView({ block: 'nearest' }); }
+};
+$('opts').onmousedown = ev => ev.preventDefault(); // 避免輸入框先失去焦點，導致點不到選項
+$('opts').onclick = ev => { if (ev.target.dataset.v) setDept(ev.target.dataset.v); };
+
+/* ---------- 其他操作 ---------- */
+$('rooms').onclick = ev => { if (ev.target.dataset.r && setRoom(ev.target.dataset.r)) show('form'); };
+$('cal').onclick = ev => { if (ev.target.dataset.d) { day = ev.target.dataset.d; render(); } };
+const move = n => { const d = new Date(ym[0], ym[1] - 1 + n, 1); ym = [d.getFullYear(), d.getMonth() + 1]; loadBusy(); render(); };
+$('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
+$('change').onclick = () => show('pick');
+$('form').addEventListener('input', render);
+function fail(text, id) { $('err').textContent = text; $('err').hidden = !text; if (text) { $('err').scrollIntoView({ block: 'center' }); if (id) $(id).focus(); } }
+
+/* 送出：先檢查必填，再交給後端 */
+$('form').onsubmit = ev => {
+  ev.preventDefault(); fail('');
+  if (!form.ready) return fail(day ? $('msg').textContent : '請先選擇日期。', day ? 'st' : '');
+  for (const [id, name] of [['p', '課程名稱/活動名稱'], ['u', '系所'], ['n', '授課教師/借用人'], ['m', 'Email']]) if (!$(id).value.trim()) return fail(`請填寫${name}。`, id);
+  if (!$('m').checkValidity()) return fail('Email 格式不正確，請再確認。', 'm');
+  if (!$('agree').checked) return fail('請先勾選同意借用規範。', 'agree');
+  $('send').disabled = true; $('send').textContent = '送出中';
+  api('submitRequest', { spaceId: room.id, title: $('p').value, dept: $('u').value, person: $('n').value, date: day, from: $('st').value, to: $('en').value,
+    email: $('m').value, phone: $('t').value, people: $('c').value, equipment: [...$('eq').querySelectorAll(':checked')].map(x => x.value), agree: true, website: $('website').value })
+    .then(r => { $('no').textContent = r.no; $('donedl').innerHTML = seven() + `<dt>Email</dt><dd>${esc($('m').value)}</dd>`; $('copy').textContent = '複製申請編號'; show('done'); })
+    .catch(e => { fail(e.message); busy = {}; loadBusy(); render(); }) // 可能剛被借走，重查一次時段
+    .finally(() => { $('send').disabled = false; $('send').textContent = '送出申請'; });
+};
+/* 再申請一筆：保留系所、姓名、Email，只清掉活動與時間 */
+$('again').onclick = () => { $('p').value = ''; $('agree').checked = false; setRoom(room.id); show('pick'); };
+$('copy').onclick = () => navigator.clipboard.writeText($('no').textContent).then(() => { $('copy').textContent = '已複製'; }, () => { $('copy').textContent = '請長按編號複製'; });
+
+/* 查進度 */
+$('lookform').onsubmit = ev => {
+  ev.preventDefault(); $('qout').innerHTML = '<p class="help">查詢中</p>';
+  api('getStatus', $('qno').value, $('qmail').value).then(r => {
+    const cls = { '待審核': 'warn', '已核准': 'ok', '已退回': 'out', '已取消': 'out' }[r.status] || '';
+    $('qout').innerHTML = `<p class="f"><span class="tag ${cls}">${esc(r.status)}</span></p><dl><dt>教室</dt><dd>${esc(r.room)}</dd><dt>日期</dt><dd>${esc(slash(r.date))}</dd><dt>時間</dt><dd>${esc(r.from)} 至 ${esc(r.to)}</dd><dt>活動名稱</dt><dd>${esc(r.title)}</dd>${r.note ? `<dt>院辦說明</dt><dd>${esc(r.note)}</dd>` : ''}</dl>`;
+  }).catch(e => { $('qout').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+};
+
+/* 啟動：網址帶 ?room=R255 會直接進入該空間 */
+api('getSpaces').then(v => {
+  INFO = v; $('testbar').hidden = !v.test; drawRooms();
+  show(setRoom(new URLSearchParams(location.search).get('room')) ? 'form' : 'pick');
+}).catch(e => { $('loadmsg').textContent = '目前無法載入，請稍後重新整理。' + e.message; });
+</script></body></html>

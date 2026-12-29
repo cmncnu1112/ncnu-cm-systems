@@ -86,7 +86,11 @@ dl{display:grid;grid-template-columns:144px 1fr;font-size:15px}dt,dd{padding:9px
 .picked{background:#fff;border-left:4px solid var(--navy);padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .picked b{font-size:18px;display:block}.picked span{color:var(--muted);font-size:14px}.picked .btn{padding:0 16px}
 .cal button.in{background-color:var(--navy-soft);color:var(--navy);font-weight:600}/* 開始日與結束日中間的日期 */
-#multibox{margin:12px 0 0}
+#multibox,#varybox{margin:12px 0 0}
+/* 連續多天：每天一列，顯示日期、能不能借、時段條；「每天時間不同」時多一組時間選單 */
+.dr{padding:12px 0;border-top:1px solid var(--line)}.dr:first-child{margin-top:12px}.dr .bar{height:28px}.dr .two{margin-bottom:10px}
+.dr p{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin-bottom:8px;font-size:14px}.dr .st{color:var(--muted)}.dr .st.ok{color:var(--ok)}.dr .st.bad{color:var(--out);font-weight:600}
+dd{white-space:pre-line}
 .cal button:disabled{color:#b0b0b0;text-decoration:line-through;cursor:not-allowed}.cal-h button:disabled{color:#c6c6c6;cursor:not-allowed}
 .big{font-size:18px}input[readonly]{background:var(--navy-soft);border-bottom-color:transparent;font-weight:600}
 details>summary{cursor:pointer;font-size:16px;font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}
@@ -154,10 +158,14 @@ summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
         <label class="ck" id="multibox"><input type="checkbox" id="multi"><span>連續借用多天<small id="multihelp"></small></span></label></div>
       <div><div class="day"><b id="dayTxt" class="big">請先選擇日期</b></div>
         <div class="bar" id="bar"></div>
-        <div class="scale"><span>08</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
-        <div class="legend"><span>可申請</span><span class="b">已借用</span><span class="s">您選的時段</span></div>
-        <div class="two f"><div><label class="lab" for="st">開始時間 *</label><select id="st"></select></div>
+        <div class="scale one"><span>08</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+        <div class="legend one"><span>可申請</span><span class="b">已借用</span><span class="s">您選的時段</span></div>
+        <div class="two f" id="same"><div><label class="lab" for="st">開始時間 *</label><select id="st"></select></div>
         <div><label class="lab" for="en">結束時間 *</label><select id="en"></select></div></div>
+        <label class="ck" id="varybox" hidden><input type="checkbox" id="vary"><span>每天時間不同<small>勾選後可以逐日調整</small></span></label>
+        <div id="many" hidden><div id="days"></div>
+        <div class="scale"><span>08</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+        <div class="legend"><span>可申請</span><span class="b">已借用</span><span class="s">您選的時段</span></div></div>
         <p class="good" id="msg" role="status"></p><p class="rush" id="rush" role="status" hidden></p></div></div>
     </section>
     <section class="card"><h2><em>2</em>申請資料</h2>
@@ -215,6 +223,7 @@ const pad = n => String(n).padStart(2, '0');
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const week = d => '日一二三四五六'[new Date(d + 'T00:00').getDay()];
 const slash = d => d ? `${d.replaceAll('-', '/')}（${week(d)}）` : '';
+const short = d => `${+d.slice(5, 7)}/${+d.slice(8)}（${week(d)}）`; // 1/12（二）
 // 呼叫後端，包成 Promise
 const api = (fn, ...a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...a));
 
@@ -226,6 +235,11 @@ function dayList(from, to) { const a = []; for (const d = new Date(from + 'T00:0
 /* 目前選的每一天；還沒選完就先算到開始日 */
 const picked = () => day ? dayList(day, lastDay() || day) : [];
 const span = () => !day ? '' : picked().length > 1 ? `${slash(day)} 至 ${slash(end)}，共 ${picked().length} 天` : slash(day);
+/* 每天時間不同：times 存每天各自的時間 { 日期: {from, to} }。只借一天時不使用 */
+let times = {};
+const varies = () => $('vary').checked && picked().length > 1;
+/* 每一天的時段 [{date, from, to}]。撞期、設備數量、送出都用這份資料 */
+const slots = () => picked().map(d => varies() ? { date: d, ...(times[d] = times[d] || { from: $('st').value, to: $('en').value }) } : { date: d, from: $('st').value, to: $('en').value });
 let busy = {};       // { 'yyyy-MM': [{date, from, to}] }，沒有這個月的鍵代表還沒查到
 let busyErr = false; // 查詢已借用時段失敗
 
@@ -255,11 +269,11 @@ function setRoom(id) {
   $('calhelp').textContent = '灰線表示當天已有部分時段借出。' + '過去的日期不能選。' + (room.daysBefore ? `建議在使用日 ${room.daysBefore} 天前申請。` : '');
   // 時間選項只列開放時段，每 30 分鐘一格
   const t = []; for (let m = mins(room.from); m <= mins(room.to); m += 30) t.push(pad(m / 60 | 0) + ':' + pad(m % 60));
-  $('st').innerHTML = '<option value="">請選擇</option>' + t.slice(0, -1).map(x => `<option>${x}</option>`).join('');
-  $('en').innerHTML = '<option value="">請選擇</option>' + t.slice(1).map(x => `<option>${x}</option>`).join('');
+  const opt = a => '<option value="">請選擇</option>' + a.map(x => `<option>${x}</option>`).join('');
+  $('st').innerHTML = opt(t.slice(0, -1)); $('en').innerHTML = opt(t.slice(1));
   // 後端沒有回傳天數上限時（舊版後端），當作只能借一天
-  $('multi').checked = false; $('multibox').hidden = !(room.maxDays > 1); $('multihelp').textContent = `每天時間相同，最多 ${room.maxDays} 天`;
-  day = end = ''; busy = {}; ym = INFO.today.split('-').slice(0, 2).map(Number);
+  $('multi').checked = false; $('multibox').hidden = !(room.maxDays > 1); $('multihelp').textContent = `最多 ${room.maxDays} 天` + (INFO.dayTimes ? '，每天可以不同時間' : '，每天時間相同');
+  $('vary').checked = false; times = {}; day = end = ''; busy = {}; ym = INFO.today.split('-').slice(0, 2).map(Number);
   loadBusy(); render();
   return true;
 }
@@ -287,20 +301,20 @@ function askStock(url, date, from, to) {
       return Object.fromEntries(r.data.equipments.map(e => [e.id, Number(e.availableQty) || 0]));
     }).finally(() => clearTimeout(t));
 }
-/* 連續多天：每天各問一次，每項設備取最少的那天，才不會有一天不夠 */
-function askStockDays(url, days, from, to) {
-  return Promise.all(days.map(d => askStock(url, d, from, to))).then(all => all.reduce((a, b) => Object.fromEntries(Object.keys(a).filter(k => k in b).map(k => [k, Math.min(a[k], b[k])]))));
+/* 連續多天：每天用當天的時段各問一次，每項設備取最少的那天，才不會有一天不夠。slots：[{date, from, to}] */
+function askStockDays(url, slots) {
+  return Promise.all(slots.map(x => askStock(url, x.date, x.from, x.to))).then(all => all.reduce((a, b) => Object.fromEntries(Object.keys(a).filter(k => k in b).map(k => [k, Math.min(a[k], b[k])]))));
 }
 let stock = { key: '', at: 0, left: null, err: false }; // left：{ 設備ID: 可借數量 }，null 代表還沒查到
 let stockTimer = 0;
 /* 展開「其他需求」且選好時段後才查，避免每次開頁都增加鑰匙系統的負擔。同一時段 60 秒內不重查 */
 function loadStock() {
   if (!INFO.stock || !room.equipment.length) return;
-  const s = $('st').value, e = $('en').value, key = form.ready ? [day, lastDay(), s, e].join(' ') : '', days = picked();
+  const list = slots(), key = form.ready ? JSON.stringify(list) : '';
   if (key !== stock.key) stock = { key: key, at: 0, left: null, err: false };
   if (key && $('eqbox').closest('details').open && Date.now() - stock.at > 60000) {
     stock.at = Date.now(); const mine = stock; clearTimeout(stockTimer);
-    stockTimer = setTimeout(() => askStockDays(INFO.stock.url, days, s, e).then(v => { mine.left = v; mine.err = false; }, () => { mine.err = !mine.left; })
+    stockTimer = setTimeout(() => askStockDays(INFO.stock.url, list).then(v => { mine.left = v; mine.err = false; }, () => { mine.err = !mine.left; })
       .then(() => { if (stock === mine) drawStock(); }), 400); // 連續改時間時，只查最後一次
   }
   drawStock();
@@ -318,6 +332,29 @@ function drawStock() {
   $('eqhelp').textContent = (!INFO.stock ? '' : !stock.key ? '請先選擇日期與時間，才會顯示可借數量。' : stock.err ? '暫時查不到可借數量，仍可填寫需求。' : !stock.left ? '正在查詢可借數量。' : (picked().length > 1 ? '數量以這幾天中最少的一天計算，未替您保留。' : '數量為目前查詢結果，未替您保留。')) + '這裡只登記需求，請以院辦通知為準。';
 }
 
+/* 某一天已借用的時段 */
+const busyOn = d => (busy[d.slice(0, 7)] || []).filter(b => b.date === d);
+/* 檢查一天的時段。回傳 [狀態, 說明]：bad 不能申請、ok 可申請、空白代表還沒選好或查詢中 */
+function checkSlot(x) {
+  if (!busy[x.date.slice(0, 7)]) return ['', '查詢中'];
+  if (!x.from || !x.to) return ['', '請選擇開始和結束時間'];
+  if (x.from >= x.to) return ['bad', '結束時間要晚於開始時間'];
+  if (x.date === INFO.today && x.from <= new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' })) return ['bad', '開始時間已過'];
+  const hit = busyOn(x.date).filter(b => x.from < b.to && x.to > b.from);
+  return hit.length ? ['bad', hit.map(b => `${b.from} 至 ${b.to}`).join('、') + ' 已有人借用'] : ['ok', '可申請'];
+}
+/* 時段條：已借用在前，本次選的在後 */
+const paint = (el, d, x) => drawBar(el, [...(d ? busyOn(d) : []).map(b => ({ from: b.from, to: b.to, cls: 'busy' })), ...(x && x.from && x.to && x.from < x.to ? [{ from: x.from, to: x.to, cls: 'sel' }] : [])]);
+/* 連續多天的逐日清單。日期或模式改變時才重建，否則只更新內容，選單才不會失去焦點 */
+function drawDays(list) {
+  const k = list.map(x => x.date).join() + varies(), box = $('days');
+  if (box.dataset.k !== k) {
+    box.dataset.k = k;
+    box.innerHTML = list.map(x => `<div class="dr" data-d="${x.date}"><p><b>${short(x.date)}</b><span class="st"></span></p>` + (varies() ? `<div class="two"><select data-k="from" aria-label="${short(x.date)}開始時間">${$('st').innerHTML}</select><select data-k="to" aria-label="${short(x.date)}結束時間">${$('en').innerHTML}</select></div>` : '') + '<div class="bar"></div></div>').join('');
+  }
+  list.forEach((x, i) => { const el = box.children[i], c = checkSlot(x), st = el.querySelector('.st'); st.className = 'st ' + c[0]; st.textContent = c[1]; el.querySelectorAll('select').forEach(o => { o.value = x[o.dataset.k]; }); paint(el.querySelector('.bar'), x.date, x); });
+}
+
 /* ---------- 重畫月曆、時段條、提示與摘要 ---------- */
 function render() {
   const [y, m] = ym, first = `${y}-${pad(m)}`, list = busy[first], min = INFO.today;
@@ -326,33 +363,37 @@ function render() {
   $('cal').innerHTML = [...'日一二三四五六'].map(w => `<span>${w}</span>`).join('') + '<span></span>'.repeat(new Date(y, m - 1, 1).getDay()) +
     Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => { const d = `${first}-${pad(i + 1)}`;
       return `<button type="button" data-d="${d}" aria-label="${m} 月 ${i + 1} 日" ${d < min ? 'disabled' : ''} class="${d === day || d === lastDay() ? 'on' : (day && d > day && d < lastDay() ? 'in ' : '') + ((list || []).some(b => b.date === d) ? 'part' : '')}">${i + 1}</button>`; }).join('');
-  const s = $('st').value, e = $('en').value, days = picked(), many = days.length > 1, mine = days.every(d => busy[d.slice(0, 7)]);
-  const today = days.flatMap(d => (busy[d.slice(0, 7)] || []).filter(b => b.date === d)); // 所選日期的已借用時段，多天時全部疊在同一條
-  if (many) $('dayTxt').textContent = [day, end].map(d => `${+d.slice(5, 7)} 月 ${+d.slice(8)} 日`).join('至') + `，共 ${days.length} 天`; else if (day) { const [a, b, c] = day.split('-').map(Number); $('dayTxt').textContent = `${a} 年 ${b} 月 ${c} 日（星期${week(day)}）`; } else $('dayTxt').textContent = '請先選擇日期';
-  drawBar($('bar'), [...today.map(b => ({ from: b.from, to: b.to, cls: 'busy' })), ...(s && e && s < e ? [{ from: s, to: e, cls: 'sel' }] : [])]);
+  const s = $('st').value, e = $('en').value, days = picked(), many = days.length > 1, over = days.length > (room.maxDays || 1), list2 = over ? [] : slots();
+  if (many) $('dayTxt').textContent = [day, end].map(d => `${+d.slice(5, 7)} 月 ${+d.slice(8)} 日`).join(' 至 ') + `，共 ${days.length} 天`; else if (day) { const [a, b, c] = day.split('-').map(Number); $('dayTxt').textContent = `${a} 年 ${b} 月 ${c} 日（星期${week(day)}）`; } else $('dayTxt').textContent = '請先選擇日期';
+  // 只借一天：一條時段條。連續多天：每天一列
+  const rows = many && !over; $('bar').hidden = rows; document.querySelectorAll('.one').forEach(x => { x.hidden = rows; }); $('many').hidden = !rows;
+  $('varybox').hidden = !(many && INFO.dayTimes); $('same').hidden = varies();
+  if (rows) drawDays(list2); else paint($('bar'), day, list2[0]);
+  const state = list2.map(x => ({ date: x.date, c: checkSlot(x) })), wrong = state.filter(x => x.c[0] === 'bad'), wait = state.find(x => !x.c[0]);
   let bad = '', text = '';
   if (busyErr) bad = '暫時查不到已借用時段，請重新整理頁面。';
   else if (!day) text = '選好日期後，會顯示當天已借用的時段';
   else if (!lastDay()) text = '請在月曆點選結束日期';
-  else if (days.length > (room.maxDays || 1)) bad = `一次最多連續 ${room.maxDays} 天，請重新選擇日期。`;
-  else if (!mine) text = '正在查詢已借用時段';
-  else if (!s || !e) text = '請選擇開始和結束時間';
-  else if (s >= e) bad = '結束時間要晚於開始時間。';
-  else if (day === INFO.today && s <= new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' })) bad = '開始時間已過，請重新選擇。';
-  else if (today.some(b => s < b.to && e > b.from)) { const b = today.find(x => s < x.to && e > x.from); bad = many ? `${slash(b.date)} ${b.from} 至 ${b.to} 已有人借用，請改選日期或時間。` : '這個時段已有人借用，請改選其他時間。'; }
-  $('msg').textContent = bad || text || `${many ? `這 ${days.length} 天的 ` : ''}${s} 至 ${e} 目前可申請`;
+  else if (over) bad = `一次最多連續 ${room.maxDays} 天，請重新選擇日期。`;
+  else if (wrong.length) { // 多天時指出是哪一天；每天相同而只有部分日期撞期，提示可以只改那幾天
+    const taken = wrong.some(x => /借用/.test(x.c[1])), partly = many && taken && !varies() && INFO.dayTimes && wrong.length < days.length;
+    bad = (many && (varies() || taken) ? wrong.map(x => `${short(x.date)}${x.c[1]}`).join('；') : wrong[0].c[1]) + (taken ? `，請改選日期或時間${partly ? '，或勾選「每天時間不同」只調整這天' : ''}。` : '，請重新選擇。');
+  }
+  else if (wait) text = wait.c[1] === '查詢中' ? '正在查詢已借用時段' : (varies() ? short(wait.date) : '') + wait.c[1];
+  $('msg').textContent = bad || text || (varies() ? `這 ${days.length} 天各自的時段目前都可申請` : `${many ? `這 ${days.length} 天的 ` : ''}${s} 至 ${e} 目前可申請`);
   $('msg').style.cssText = bad ? 'background:var(--out-bg);color:var(--out)' : text ? 'background:var(--field);color:var(--muted)' : '';
   const rush = !!day && !!room.daysBefore && day < adviseDay(); $('rush').hidden = !rush;
   if (rush) $('rush').textContent = `距離使用日不到 ${room.daysBefore} 天，仍可送出申請，但需院辦核准才算借用成功。`;
   form.ready = !bad && !text; loadStock();
-  $('minid').textContent = !day ? '尚未選日期' : many ? `${day.slice(5).replace('-', '/')} 至 ${end.slice(5).replace('-', '/')}，共 ${days.length} 天` : slash(day); $('minit').textContent = s && e ? `${s} 至 ${e}` : '';
+  $('minid').textContent = !day ? '尚未選日期' : many ? `${day.slice(5).replace('-', '/')} 至 ${end.slice(5).replace('-', '/')}，共 ${days.length} 天` : slash(day); $('minit').textContent = varies() ? '每天時間不同' : s && e ? `${s} 至 ${e}` : '';
   $('sumdl').innerHTML = seven();
 }
 const form = { ready: false };
 /* 七欄順序與院辦原本的 LINE 格式相同 */
 function seven() {
   const each = t => t && picked().length > 1 ? '每天 ' + t : t;
-  return [['課程名稱/<wbr>活動名稱', $('p').value], ['系所', $('u').value], ['授課教師/<wbr>借用人', $('n').value], ['日期', span()], ['教室', room.name], ['開始時間', each($('st').value)], ['結束時間', each($('en').value)]]
+  return [['課程名稱/<wbr>活動名稱', $('p').value], ['系所', $('u').value], ['授課教師/<wbr>借用人', $('n').value], ['日期', span()], ['教室', room.name], 
+    ...(varies() ? [['每天時間', slots().map(x => `${short(x.date)}${x.from || '未填'} 至 ${x.to || '未填'}`).join('\n')]] : [['開始時間', each($('st').value)], ['結束時間', each($('en').value)]])]
     .map(x => `<dt>${x[0]}</dt><dd>${esc(x[1]) || '<span style="color:var(--helper)">未填</span>'}</dd>`).join('');
 }
 
@@ -392,7 +433,9 @@ $('cal').onclick = ev => {
   if ($('multi').checked && day && !end && d > day) end = d; else { day = d; end = ''; }
   loadBusy(); render();
 };
-$('multi').onchange = () => { end = ''; render(); };
+$('multi').onchange = () => { end = ''; $('vary').checked = false; render(); };
+$('vary').onchange = () => { times = {}; render(); }; // 勾選時，每天先帶入原本選的時間
+$('days').oninput = ev => { const el = ev.target.closest('.dr'); if (el && ev.target.dataset.k) times[el.dataset.d][ev.target.dataset.k] = ev.target.value; }; // 接著會冒泡到表單，觸發 render
 const move = n => { const d = new Date(ym[0], ym[1] - 1 + n, 1); ym = [d.getFullYear(), d.getMonth() + 1]; loadBusy(); render(); };
 $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
 $('change').onclick = () => show('pick');
@@ -412,7 +455,7 @@ $('form').onsubmit = ev => {
   if (room.campus && !$('campus').checked) return fail('這個空間只借給校內單位，請先勾選確認。', 'campus');
   if (!$('agree').checked) return fail('請先勾選同意借用規範。', 'agree');
   $('send').disabled = true; $('send').textContent = '送出中';
-  api('submitRequest', { spaceId: room.id, title: $('p').value, dept: $('u').value, person: $('n').value, date: day, end: lastDay(), from: $('st').value, to: $('en').value,
+  api('submitRequest', { spaceId: room.id, title: $('p').value, dept: $('u').value, person: $('n').value, date: day, end: lastDay(), from: slots()[0].from, to: slots()[0].to, times: varies() ? slots() : undefined,
     email: $('m').value, phone: $('t').value, people: $('c').value, equipment: eq.map(x => x[0].value + '×' + x[1].value), agree: true, campus: $('campus').checked, website: $('website').value })
     .then(r => { $('no').textContent = r.no; $('donedl').innerHTML = seven() + `<dt>Email</dt><dd>${esc($('m').value)}</dd>`; $('copy').textContent = '複製申請編號'; show('done'); })
     .catch(e => { fail(e.message); busy = {}; loadBusy(); render(); }) // 可能剛被借走，重查一次時段
@@ -427,7 +470,7 @@ $('lookform').onsubmit = ev => {
   ev.preventDefault(); $('qout').innerHTML = '<p class="help">查詢中</p>';
   api('getStatus', $('qno').value, $('qmail').value).then(r => {
     const cls = { '待審核': 'warn', '已核准': 'ok', '已退回': 'out', '已取消': 'out' }[r.status] || '';
-    $('qout').innerHTML = `<p class="f"><span class="tag ${cls}">${esc(r.status)}</span></p><dl><dt>教室</dt><dd>${esc(r.room)}</dd><dt>日期</dt><dd>${esc(slash(r.date))}${r.end > r.date ? ' 至 ' + esc(slash(r.end)) : ''}</dd><dt>時間</dt><dd>${r.end > r.date ? '每天 ' : ''}${esc(r.from)} 至 ${esc(r.to)}</dd><dt>活動名稱</dt><dd>${esc(r.title)}</dd>${r.note ? `<dt>院辦說明</dt><dd>${esc(r.note)}</dd>` : ''}</dl>`;
+    $('qout').innerHTML = `<p class="f"><span class="tag ${cls}">${esc(r.status)}</span></p><dl><dt>教室</dt><dd>${esc(r.room)}</dd><dt>日期</dt><dd>${esc(slash(r.date))}${r.end > r.date ? ' 至 ' + esc(slash(r.end)) : ''}</dd><dt>時間</dt><dd>${r.varied ? r.slots.map(x => esc(`${short(x.date)}${x.from} 至 ${x.to}`)).join('\n') : `${r.end > r.date ? '每天 ' : ''}${esc(r.from)} 至 ${esc(r.to)}`}</dd><dt>活動名稱</dt><dd>${esc(r.title)}</dd>${r.note ? `<dt>院辦說明</dt><dd>${esc(r.note)}</dd>` : ''}</dl>`;
   }).catch(e => { $('qout').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
 };
 

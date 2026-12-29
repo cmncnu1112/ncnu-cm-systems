@@ -98,6 +98,7 @@ details>summary::after{content:"展開";color:var(--navy);font-size:14px}details
 summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
 
 #u{scroll-margin-top:40px}
+.idrow{display:grid;grid-template-columns:1fr auto;gap:8px}#idbox:not([hidden])+#pbox{margin-top:16px}#sidhelp.ok{color:var(--ok)}
 /* 系所欄：同一個輸入框可選名單，也可直接打字 */
 .combo{position:relative}.opts{position:absolute;z-index:5;left:0;right:0;top:100%;background:#fff;border:1px solid var(--strong);max-height:264px;overflow:auto;box-shadow:0 8px 20px rgba(0,0,0,.15)}
 .opts button{display:block;width:100%;min-height:44px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);background:#fff;text-align:left;font-size:16px;color:var(--ink);cursor:pointer}
@@ -169,13 +170,16 @@ summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
         <p class="good" id="msg" role="status"></p><p class="rush" id="rush" role="status" hidden></p></div></div>
     </section>
     <section class="card"><h2><em>2</em>申請資料</h2>
-      <div><label class="lab" for="p">課程名稱/活動名稱 *</label><input id="p" type="text" maxlength="80"></div>
+      <div id="idbox" hidden><label class="lab" for="sid">員編/學號</label>
+        <div class="idrow"><input id="sid" type="text" maxlength="14" autocomplete="off" autocapitalize="characters" placeholder="輸入後自動帶入"><button type="button" class="btn ghost" id="sidgo">帶入資料</button></div>
+        <p class="help" id="sidhelp" role="status"></p></div>
+      <div id="pbox"><label class="lab" for="p">課程名稱/活動名稱 *</label><input id="p" type="text" maxlength="80"></div>
       <div class="g3">
       <div class="f"><label for="u">系所 *</label><div class="combo"><input id="u" type="text" maxlength="30" autocomplete="off" placeholder="點選，或直接輸入" role="combobox" aria-expanded="false" aria-controls="opts"><div class="opts" id="opts" hidden></div></div>
         <p class="help" id="uhelp">名單沒有的單位，直接輸入名稱即可</p></div>
-      <div class="f"><label for="n">授課教師/借用人 *</label><input id="n" type="text" maxlength="30" autocomplete="name"></div>
+      <div class="f"><label for="n">授課教師/借用人 *</label><input id="n" type="text" maxlength="30" autocomplete="name"><p class="help" id="nhelp"></p></div>
       <div class="f"><label for="rm">教室</label><input id="rm" type="text" readonly><p class="help">依您選的空間自動帶入</p></div>
-      <div class="f"><label for="m">Email *</label><input id="m" type="email" maxlength="100" autocomplete="email"><p class="help">用來通知審核結果</p></div></div>
+      <div class="f"><label for="m" id="mlab">Email *</label><input id="m" type="email" maxlength="100" autocomplete="email"><p class="help" id="mhelp">用來通知審核結果</p></div></div>
       <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     </section>
     <section class="card"><details><summary><span>其他需求（選填）<small id="optsum"></small></span></summary>
@@ -425,6 +429,38 @@ $('u').onkeydown = ev => {
 $('opts').onmousedown = ev => ev.preventDefault(); // 避免輸入框先失去焦點，導致點不到選項
 $('opts').onclick = ev => { if (ev.target.dataset.v) setDept(ev.target.dataset.v); };
 
+/* ---------- 員編/學號：帶入系所、借用人、Email ---------- */
+const SID_HELP = '會帶入系所、借用人和上次使用的 Email。沒有編號可以留空，直接填寫下方資料。';
+let who = { id: '', mask: '', dept: '', name: '' }; // 最近一次帶入的內容。欄位還是這些值時，代表使用者沒改過
+const sidKey = () => $('sid').value.normalize('NFKC').replace(/\s/g, '').toUpperCase();
+function sidHelp(t, ok) { $('sidhelp').textContent = t; $('sidhelp').className = 'help' + (ok ? ' ok' : ''); }
+/* 套用查詢結果。只換掉空白或之前自動帶入的欄位，使用者自己填的內容會保留；回傳是否有保留 */
+function putPerson(v) {
+  const put = (id, val, old) => { const x = $(id).value.trim(); if (x && x !== old) return x !== val; $(id).value = val; return false; };
+  const a = put('u', v.dept || '', who.dept), b = put('n', v.name || '', who.name);
+  who = { id: v.id, mask: v.email || '', dept: v.dept || '', name: v.name || '' };
+  // 有上次的 Email 時可以留空；畫面只顯示遮蔽過的內容，完整 Email 不會傳到網頁
+  $('m').placeholder = who.mask; $('mlab').textContent = who.mask ? 'Email' : 'Email *'; $('mhelp').textContent = who.mask ? '留空就寄到上次使用的 Email，要換請直接輸入' : '用來通知審核結果';
+  $('nhelp').textContent = who.name ? '替別人申請時，請改成實際借用人' : ''; deptHelp(); render();
+  return a || b;
+}
+let asking = ''; // 正在查詢的編號，避免離開欄位和按按鈕各查一次
+function loadPerson() {
+  const id = sidKey(); if (id === who.id || id === asking) return;
+  if (!id) { putPerson({ id: '' }); return sidHelp(SID_HELP); }
+  if (!/^[0-9A-Z]{4,12}$/.test(id)) { putPerson({ id: '' }); return sidHelp('請填 4 到 12 碼英數字，沒有編號可以留空。'); }
+  asking = id; sidHelp('查詢中'); $('sidgo').disabled = true;
+  api('getPerson', id).then(v => { if (sidKey() !== id) return;
+    const kept = putPerson(v.found ? { ...v, id } : { id });
+    sidHelp(!v.found ? '名冊查不到這個編號，請直接填寫下方資料，仍可送出申請。' : kept ? '已查到資料，並保留您填寫的內容。' : `已帶入${v.dept ? v.dept + '，' : ''}${v.name}。可以直接修改。`, v.found);
+  }).catch(e => { if (sidKey() === id) { putPerson({ id: '' }); sidHelp(e.message); } })
+    .finally(() => { if (asking === id) { asking = ''; $('sidgo').disabled = false; } });
+}
+$('sid').onchange = $('sidgo').onclick = loadPerson;
+$('sid').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); loadPerson(); } };
+/* 編號改了還沒重查時，先取消「可以留空」的 Email，避免寄給上一個人 */
+$('sid').oninput = () => { if (who.id && sidKey() !== who.id) { putPerson({ id: '' }); sidHelp(SID_HELP); } };
+
 /* ---------- 其他操作 ---------- */
 $('rooms').onclick = ev => { if (ev.target.dataset.r && setRoom(ev.target.dataset.r)) show('form'); };
 $('cal').onclick = ev => {
@@ -447,7 +483,8 @@ function fail(text, id) { $('err').textContent = text; $('err').hidden = !text; 
 $('form').onsubmit = ev => {
   ev.preventDefault(); fail('');
   if (!form.ready) return fail(day ? $('msg').textContent : '請先選擇日期。', day && lastDay() ? 'st' : '');
-  for (const [id, name] of [['p', '課程名稱/活動名稱'], ['u', '系所'], ['n', '授課教師/借用人'], ['m', 'Email']]) if (!$(id).value.trim()) return fail(`請填寫${name}。`, id);
+  for (const [id, name] of [['p', '課程名稱/活動名稱'], ['u', '系所'], ['n', '授課教師/借用人'], ['m', 'Email']]) if (!$(id).value.trim() && !(id === 'm' && who.mask)) return fail(`請填寫${name}。`, id);
+  if (sidKey() && !/^[0-9A-Z]{4,12}$/.test(sidKey())) return fail('員編/學號請填 4 到 12 碼英數字，沒有可以留空。', 'sid');
   if (!$('m').checkValidity()) return fail('Email 格式不正確，請再確認。', 'm');
   const eq = [...$('eq').querySelectorAll('.ck')].map(el => [...el.querySelectorAll('input')]).filter(x => x[0].checked);
   const wrong = eq.find(x => !/^[1-9]\d{0,2}$/.test(x[1].value));
@@ -456,8 +493,8 @@ $('form').onsubmit = ev => {
   if (!$('agree').checked) return fail('請先勾選同意借用規範。', 'agree');
   $('send').disabled = true; $('send').textContent = '送出中';
   api('submitRequest', { spaceId: room.id, title: $('p').value, dept: $('u').value, person: $('n').value, date: day, end: lastDay(), from: slots()[0].from, to: slots()[0].to, times: varies() ? slots() : undefined,
-    email: $('m').value, phone: $('t').value, people: $('c').value, equipment: eq.map(x => x[0].value + '×' + x[1].value), agree: true, campus: $('campus').checked, website: $('website').value })
-    .then(r => { $('no').textContent = r.no; $('donedl').innerHTML = seven() + `<dt>Email</dt><dd>${esc($('m').value)}</dd>`; $('copy').textContent = '複製申請編號'; show('done'); })
+    staffId: INFO.idLookup ? sidKey() : '', email: $('m').value.trim(), phone: $('t').value, people: $('c').value, equipment: eq.map(x => x[0].value + '×' + x[1].value), agree: true, campus: $('campus').checked, website: $('website').value })
+    .then(r => { $('no').textContent = r.no; $('donedl').innerHTML = seven() + `<dt>Email</dt><dd>${esc($('m').value.trim() || who.mask)}</dd>`; $('copy').textContent = '複製申請編號'; show('done'); })
     .catch(e => { fail(e.message); busy = {}; loadBusy(); render(); }) // 可能剛被借走，重查一次時段
     .finally(() => { $('send').disabled = false; $('send').textContent = '送出申請'; });
 };
@@ -476,7 +513,7 @@ $('lookform').onsubmit = ev => {
 
 /* 啟動：網址帶 ?room=R255 會直接進入該空間 */
 api('getSpaces').then(v => {
-  INFO = v; $('testbar').hidden = !v.test; drawRooms();
+  INFO = v; $('testbar').hidden = !v.test; $('idbox').hidden = !v.idLookup; sidHelp(SID_HELP); drawRooms();
   show(setRoom(new URLSearchParams(location.search).get('room')) ? 'form' : 'pick');
 }).catch(e => { $('loadmsg').textContent = '目前無法載入，請稍後重新整理。' + e.message; });
 </script></body></html>

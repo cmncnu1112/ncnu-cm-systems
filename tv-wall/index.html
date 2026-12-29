@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;600&display=swap" rel="stylesheet">
   <!--
-    電視牆跑馬燈申請系統 前台 Index.html  V1.2.0（名冊沒有資料時可自行新增到名冊）
+    電視牆跑馬燈申請系統 前台 Index.html  V1.5.0（名冊沒有的人與單位，直接在申請表同一欄填寫，不另開視窗）
     版面：管院系統起手模板 V2.5.6；規格：管院行政系統 介面模板交接手冊
     功能：申請須知、建立申請（學號＋姓名比對名冊）、查詢進度、取消申請、更換圖片
   -->
@@ -330,6 +330,14 @@
     @keyframes spin{to{transform:rotate(360deg)}}
 
     /* ===== 其他 ===== */
+    /* 系所欄位：可選也可直接輸入，建議清單顯示在欄位正下方 */
+    .combo{position:relative}
+    .combo-list{position:absolute;left:0;right:0;top:100%;z-index:30;max-height:264px;overflow:auto;background:var(--layer);border:1px solid var(--border-subtle);box-shadow:0 4px 12px rgba(0,0,0,.16);margin:0;padding:0;list-style:none}
+    .combo-list li{padding:11px 16px;font-size:14px;line-height:1.4;cursor:pointer;border-bottom:1px solid var(--border-subtle)}
+    .combo-list li:last-child{border-bottom:0}
+    .combo-list li.on,.combo-list li:hover{background:var(--layer-hover)}
+    .combo-list li.new{color:var(--navy);font-weight:600}
+    .combo-list li small{display:block;color:var(--helper);font-weight:400;margin-top:2px}
     .hidden{display:none!important}
     .muted{color:var(--muted)}
     .nowrap{white-space:nowrap}
@@ -379,12 +387,29 @@
               <div class="field-group" style="margin-top:12px">
                 <button type="button" class="btn-v2 pri" id="btnVerify" onclick="verify()"><span data-icon="user-round"></span>驗證身分</button>
                 <span id="verifyResult" style="margin-left:8px"></span>
-                <p class="field-help">學號/員編會和名冊比對，申請單位由名冊帶入。名冊沒有您的資料？<button type="button" class="link" onclick="openRegister()">新增到名冊</button></p>
+                <p class="field-help">學號/員編會和名冊比對，申請單位由名冊帶入。第一次使用也請先按「驗證身分」。</p>
               </div>
+              <!-- 名冊沒有這個人時才顯示；資料隨申請一起送出，不另開視窗 -->
+              <div class="hidden" id="newPersonGroup">
+                <div class="attn" style="margin-top:16px"><span><strong>名冊還沒有您的資料</strong>　請直接在下方填寫，送出申請時會一併登錄到管理學院共用名冊（教室鑰匙、設備借用也使用），院辦會再核對。</span></div>
+                <div class="field-group" style="margin-top:16px">
+                  <label class="field-label" for="nName">姓名 *</label>
+                  <input type="text" id="nName" maxlength="20" autocomplete="off" placeholder="請填真實姓名">
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="nPhone">電話</label>
+                  <input type="tel" id="nPhone" maxlength="10" inputmode="numeric" placeholder="手機 10 碼或分機 4 碼，可留空">
+                  <p class="field-help">只存在名冊供院辦聯絡，不會出現在申請資料中。</p>
+                </div>
+              </div>
+              <!-- 系所欄：名冊沒有這個人，或名冊上沒有系所時顯示 -->
               <div class="field-group hidden" id="manualDeptGroup">
-                <label class="field-label" for="fManualDept">申請單位 *</label>
-                <input type="text" id="fManualDept" maxlength="40" placeholder="名冊沒有您的系所資料，請填寫，例如：資訊管理學系">
-                <p class="field-help">院辦審核時會核對這個單位。</p>
+                <label class="field-label" for="fManualDept">系所／單位 *</label>
+                <div class="combo">
+                  <input type="text" id="fManualDept" maxlength="40" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="fManualDeptList" placeholder="點選或直接輸入">
+                  <ul class="combo-list hidden" id="fManualDeptList" role="listbox"></ul>
+                </div>
+                <p class="field-help" id="fManualDeptHelp"></p>
               </div>
             </div>
 
@@ -621,41 +646,6 @@
     </div>
   </div>
 
-  <!-- ===== 新增到名冊抽屜：寫入鑰匙、設備與庫存管理後台的學生名冊 ===== -->
-  <div class="overlay side" id="registerDrawer">
-    <div class="drawer-v2" role="dialog" aria-modal="true" aria-labelledby="regTitle">
-      <header>
-        <div><small>NEW ROSTER ENTRY</small><h3 id="regTitle">新增到名冊</h3></div>
-        <button class="drawer-close" aria-label="關閉" onclick="closeOverlay('registerDrawer')"><span data-icon="x"></span></button>
-      </header>
-      <div class="body">
-        <p class="field-help" style="margin-top:0">資料會寫入管理學院共用名冊（教室鑰匙、設備借用也使用這份名冊），院辦會再核對。學號已在名冊中的人無法重複新增。</p>
-        <div class="field-group">
-          <label class="field-label" for="gId">學號／員編 *</label>
-          <input type="text" id="gId" maxlength="12" autocomplete="off" placeholder="例如 112213001">
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="gName">姓名 *</label>
-          <input type="text" id="gName" maxlength="20" autocomplete="off" placeholder="請填真實姓名">
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="gDept">系所／單位 *</label>
-          <select id="gDept"></select>
-          <p class="field-help">找不到您的單位，請洽院辦建檔。</p>
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="gPhone">電話</label>
-          <input type="tel" id="gPhone" maxlength="10" inputmode="numeric" placeholder="手機 10 碼或分機 4 碼，可留空">
-          <p class="field-help">只存在名冊供院辦聯絡，不會出現在申請資料中。</p>
-        </div>
-      </div>
-      <div class="foot">
-        <button class="btn-v2 pri" id="btnRegister" onclick="confirmRegister()">新增並驗證</button>
-        <button class="btn-v2 ghost" onclick="closeOverlay('registerDrawer')">取消</button>
-      </div>
-    </div>
-  </div>
-
   <!-- ===== 提示訊息 ===== -->
   <div class="toast" id="toast"></div>
 
@@ -775,55 +765,102 @@
       $('proxyGroup').classList.toggle('hidden',document.querySelector('input[name=mode]:checked').value!=='代校外單位申請');
     }
 
-    /* 學號或姓名改動後，驗證結果作廢 */
+    /* 學號改動後，驗證結果作廢；已填的姓名與系所一併清空，避免套到別人身上 */
     function invalidateVerify(){
       if(!verified)return;
-      verified=null;$('verifyResult').innerHTML='';$('manualDeptGroup').classList.add('hidden');
+      verified=null;$('verifyResult').innerHTML='';
+      ['nName','nPhone','fManualDept'].forEach(id=>$(id).value='');
+      showPersonFields();
+    }
+    /* 依驗證結果顯示欄位：新的人要填姓名、電話、系所；名冊缺系所的人只填系所 */
+    function showPersonFields(){
+      $('newPersonGroup').classList.toggle('hidden',!(verified&&verified.isNew));
+      $('manualDeptGroup').classList.toggle('hidden',!(verified&&!verified.dept));
+      updateDeptHelp();
     }
 
     /* ===== 驗證身分 ===== */
     async function verify(){
-      const sid=$('fStudentId').value.trim(), name='';
+      const sid=$('fStudentId').value.trim();
       if(!sid){showToast('請輸入學號/員編。','err');return false;}
       const done=busy($('btnVerify'),'驗證中…');
       try{
-        const r=await api('verifyApplicant',sid,name);
-        verified={studentId:sid,name:r.name||'',dept:r.dept};
-        $('verifyResult').innerHTML=r.dept
-          ? `<span class="tag-v2 ok">已驗證</span> <span class="muted">${r.name?esc(r.name)+'，':''}申請單位：<b>${esc(r.dept)}</b></span>`
-          : `<span class="tag-v2 warn">已驗證</span> <span class="muted">名冊沒有系所，請填寫申請單位</span>`;
-        $('manualDeptGroup').classList.toggle('hidden',!!r.dept);
+        const r=await api('verifyApplicant',sid,{allowNew:true});
+        // 等待期間學號被改掉時，這次結果不能套用
+        if($('fStudentId').value.trim()!==sid)return false;
+        if(r.isNew){
+          verified={studentId:sid,name:'',dept:'',isNew:true};
+          $('verifyResult').innerHTML='<span class="tag-v2 warn">名冊沒有資料</span> <span class="muted">請填寫下方欄位</span>';
+        }else{
+          verified={studentId:sid,name:r.name||'',dept:r.dept};
+          $('verifyResult').innerHTML=r.dept
+            ? `<span class="tag-v2 ok">已驗證</span> <span class="muted">${r.name?esc(r.name)+'，':''}申請單位：<b>${esc(r.dept)}</b></span>`
+            : `<span class="tag-v2 warn">已驗證</span> <span class="muted">${r.name?esc(r.name)+'，':''}名冊沒有系所，請填寫下方欄位</span>`;
+        }
+        showPersonFields();
+        if(r.isNew)$('nName').focus();
         return true;
       }catch(e){
-        verified=null;$('verifyResult').innerHTML=`<span class="tag-v2 out">未通過</span>`;
+        verified=null;showPersonFields();$('verifyResult').innerHTML=`<span class="tag-v2 out">未通過</span>`;
         showToast(e.message,'err');return false;
       }finally{done();}
     }
 
-    /* ===== 新增到名冊 ===== */
-    function openRegister(){
-      if(!CONFIG.depts||!CONFIG.depts.length){showToast('目前讀不到名冊的系所清單，請洽院辦建檔。','err');return;}
-      // 每次開啟都依表單目前的學號姓名重新帶入
-      $('gId').value=$('fStudentId').value.trim();$('gName').value=$('fName').value.trim();$('gPhone').value='';
-      $('gDept').innerHTML='<option value="">請選擇</option>'+CONFIG.depts.map(d=>`<option>${esc(d)}</option>`).join('');
-      openOverlay('registerDrawer');
+    /* ===== 系所欄：點選名單，或直接輸入名單沒有的單位 =====
+       比對規則和後端 dept-list.gs 的 deptCanon_、deptIsAbbr_ 相同，修改時兩邊都要改。
+       前端只負責提示，最後以後端判斷為準。 */
+    function deptCanon(s){
+      return String(s||'').normalize('NFKC').replace(/\s+/g,'').toUpperCase().replace(/臺/g,'台').replace(/[()（）\-－_・·.,，、\/]/g,'')
+        .replace(/學系/g,'系').replace(/研究所/g,'所').replace(/碩士在職專班/g,'碩專').replace(/碩士班|碩班/g,'碩').replace(/博士班|博班/g,'博');
     }
-    async function confirmRegister(){
-      const q={studentId:$('gId').value.trim(),name:$('gName').value.trim(),dept:$('gDept').value,phone:$('gPhone').value.trim()};
-      if(!q.studentId||!q.name){showToast('請填寫學號與姓名。','err');return;}
-      if(!q.dept){showToast('請選擇系所／單位。','err');return;}
-      const done=busy($('btnRegister'));
-      try{
-        const r=await api('registerApplicant',q);
-        closeOverlay('registerDrawer');
-        // 寫入成功後直接視為已驗證，帶回申請表
-        $('fStudentId').value=q.studentId.toUpperCase();$('fName').value=q.name;
-        verified={studentId:q.studentId,name:q.name,dept:r.dept};
-        $('verifyResult').innerHTML=`<span class="tag-v2 ok">已驗證</span> <span class="muted">申請單位：<b>${esc(r.dept)}</b>（剛新增到名冊）</span>`;
-        $('manualDeptGroup').classList.add('hidden');
-        showToast('已新增到名冊，可以繼續填寫申請。','ok');
-      }catch(e){showToast(e.message,'err');}
-      finally{done();}
+    function deptIsAbbr(a,b){
+      const s=Array.from(a.length<=b.length?a:b), l=Array.from(a.length<=b.length?b:a);
+      if(s.length<2||s[0]!==l[0])return false;
+      let i=0;l.forEach(ch=>{if(i<s.length&&ch===s[i])i++;});
+      return i===s.length;
+    }
+    function deptExact(v){const k=deptCanon(v);return k?(CONFIG.depts||[]).find(d=>deptCanon(d)===k):null;}
+    let comboIndex=-1;   // 目前用鍵盤選到第幾個選項
+    function closeDeptList(){$('fManualDeptList').classList.add('hidden');$('fManualDept').setAttribute('aria-expanded','false');comboIndex=-1;}
+    function openDeptList(){
+      const v=$('fManualDept').value.trim(), k=deptCanon(v), all=CONFIG.depts||[];
+      const hits=k?all.filter(d=>{const c=deptCanon(d);return c.includes(k)||deptIsAbbr(c,k);}):all;
+      let html=hits.map(d=>`<li role="option" data-v="${esc(d)}">${esc(d)}</li>`).join('');
+      if(k&&!deptExact(v))html+=`<li role="option" class="new" data-v="${esc(v)}">使用「${esc(v)}」<small>名單沒有這個單位，院辦核准後會加入</small></li>`;
+      $('fManualDeptList').innerHTML=html;comboIndex=-1;
+      $('fManualDeptList').classList.toggle('hidden',!html);$('fManualDept').setAttribute('aria-expanded',String(!!html));
+    }
+    function pickDept(v){$('fManualDept').value=v;closeDeptList();updateDeptHelp();}
+    /* 欄位下方說明：讓申請人知道填的是名單單位還是新單位 */
+    function updateDeptHelp(){
+      const v=$('fManualDept').value.trim(), hit=v&&deptExact(v);
+      const near=v&&!hit?(CONFIG.depts||[]).filter(d=>deptIsAbbr(deptCanon(d),deptCanon(v))).slice(0,3):[];
+      $('fManualDeptHelp').textContent=!v?'點選名單中的單位；找不到時直接輸入即可。'
+        :hit?(hit===v?'名單中的單位。':`會以名單上的「${hit}」送出。`)
+        :near.length?`名單上有相近的「${near.join('」「')}」，是同一單位請改選；不是的話可以直接送出。`
+        :'名單沒有這個單位，可以直接送出，院辦核准後會加入名單。';
+    }
+    function bindDeptCombo(){
+      const input=$('fManualDept'), list=$('fManualDeptList');
+      input.addEventListener('focus',openDeptList);
+      input.addEventListener('click',openDeptList);
+      input.addEventListener('input',()=>{openDeptList();updateDeptHelp();});
+      input.addEventListener('blur',closeDeptList);
+      // mousedown 先擋下失焦，否則清單會在點到之前就關閉
+      list.addEventListener('mousedown',e=>e.preventDefault());
+      list.addEventListener('click',e=>{const li=e.target.closest('li');if(li)pickDept(li.dataset.v);});
+      input.addEventListener('keydown',e=>{
+        if(e.isComposing)return;   // 注音等輸入法選字時的 Enter 與方向鍵不處理
+        const items=[...list.children];
+        if(e.key==='Escape'){closeDeptList();return;}
+        if(e.key==='Enter'){e.preventDefault();if(comboIndex>=0&&items[comboIndex])pickDept(items[comboIndex].dataset.v);else closeDeptList();return;}
+        if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+        e.preventDefault();
+        if(list.classList.contains('hidden')){openDeptList();return;}
+        if(!items.length)return;
+        comboIndex=(comboIndex+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;
+        items.forEach((li,i)=>li.classList.toggle('on',i===comboIndex));items[comboIndex].scrollIntoView({block:'nearest'});
+      });
     }
 
     /* ===== 上檔日提醒：不足天數標記急件 ===== */
@@ -911,11 +948,14 @@
         videoMailed:(wantTv&&media==='video')?$('fVideoMailed').checked:false,
         ticker:wantTicker?$('fTicker').value.trim():'',
         start:$('fStart').value, end:$('fEnd').value,
-        notes:$('fNotes').value.trim()
+        notes:$('fNotes').value.trim(),
+        // 名冊沒有的人：隨申請一起登錄
+        newPerson:verified&&verified.isNew?{name:$('nName').value.trim(),dept:$('fManualDept').value.trim(),phone:$('nPhone').value.trim()}:null
       };
       // 前端檢查：說原因加下一步
       if(!verified)return '請先按「驗證身分」。';
-      if(!verified.dept&&!p.manualDept)return '請填寫申請單位。';
+      if(p.newPerson&&charLen(p.newPerson.name)<2)return '請填寫姓名。';
+      if(!verified.dept&&!p.manualDept)return '請選擇或輸入系所／單位。';
       if(p.mode==='代校外單位申請'&&!p.proxyFor)return '請填寫代申請對象。';
       if(!p.title)return '請填寫主題。';
       if(!wantTv&&!wantTicker)return '請至少勾選「電視牆」或「跑馬燈」。';
@@ -947,6 +987,11 @@
         $('resUrgent').classList.toggle('hidden',!r.urgent);
         $('applyPanel').classList.add('hidden');$('resultPanel').classList.remove('hidden');
         lastSubmitted={studentId:p.studentId,name:p.name};
+        // 這個人已隨申請登錄到名冊，按「再填一筆」時當作一般已驗證的人
+        if(p.newPerson){
+          const hit=deptExact(p.newPerson.dept);
+          verified={studentId:p.studentId,name:p.newPerson.name,dept:hit||''};
+        }
         window.scrollTo(0,0);
         showToast('已送出申請 '+r.id+'。','ok');
       }catch(e){showToast(e.message,'err');}
@@ -960,18 +1005,19 @@
 
     /* 清空表單；keepPerson 為 true 時保留已驗證的學號姓名，方便連續申請 */
     function resetForm(keepPerson){
-      const keep=keepPerson&&verified?{...verified,manual:$('fManualDept').value}:null;
+      const keep=keepPerson&&verified&&!verified.isNew?{...verified,manual:$('fManualDept').value}:null;
       $('applyForm').reset();
       images.main=null;$('imagePreview').classList.remove('show');$('imageMeta').innerHTML='';$('imageName').textContent='尚未選擇';
       ['titleCount','tickerCount','notesCount'].forEach(id=>$(id).classList.remove('over'));
       $('titleCount').textContent='0 / 60';$('tickerCount').textContent='0 / 50';$('notesCount').textContent='0 / 500';
       $('leadWarn').classList.add('hidden');
-      verified=null;$('verifyResult').innerHTML='';$('manualDeptGroup').classList.add('hidden');
+      verified=null;$('verifyResult').innerHTML='';
       if(keep){
         $('fStudentId').value=keep.studentId;$('fName').value=keep.name;verified={studentId:keep.studentId,name:keep.name,dept:keep.dept};
         $('verifyResult').innerHTML=keep.dept?`<span class="tag-v2 ok">已驗證</span> <span class="muted">申請單位：<b>${esc(keep.dept)}</b></span>`:`<span class="tag-v2 warn">已驗證</span>`;
-        if(!keep.dept){$('manualDeptGroup').classList.remove('hidden');$('fManualDept').value=keep.manual;}
+        if(!keep.dept)$('fManualDept').value=keep.manual;
       }
+      showPersonFields();
       toggleSections();
       $('applyPanel').classList.remove('hidden');$('resultPanel').classList.add('hidden');
     }
@@ -1077,8 +1123,8 @@
     /* ===== 初始化 ===== */
     async function boot(){
       renderNav();hydrateIcons();
-      bindIdFilter($('fStudentId'));bindIdFilter($('qStudentId'));bindIdFilter($('gId'));
-      $('gPhone').addEventListener('input',e=>{const v=e.target.value.replace(/\D/g,'');if(v!==e.target.value)e.target.value=v;});
+      bindIdFilter($('fStudentId'));bindIdFilter($('qStudentId'));bindDeptCombo();
+      $('nPhone').addEventListener('input',e=>{const v=e.target.value.replace(/\D/g,'');if(v!==e.target.value)e.target.value=v;});
       $('fStudentId').addEventListener('input',invalidateVerify);$('fName').addEventListener('input',invalidateVerify);
       ['cCode','rCode'].forEach(id=>$(id).addEventListener('input',e=>{e.target.value=e.target.value.replace(/[^0-9A-Za-z]/g,'').toUpperCase();}));
       try{

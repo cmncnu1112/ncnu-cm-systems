@@ -69,6 +69,9 @@ textarea{height:76px;padding:12px 14px;resize:vertical;display:block}
 .eq{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ck{display:flex;gap:10px;align-items:flex-start;font-size:15px;min-height:44px;padding:10px 12px;background:var(--field);cursor:pointer}
 .ck input{width:18px;height:18px;accent-color:var(--navy);margin-top:2px;flex:none}
+.eq{align-items:start}.ck .n{flex:1;min-width:0}.ck small{display:block;font-size:13px;color:var(--muted)}.ck small.few{color:var(--out)}
+.ck input.qty{width:64px;height:36px;margin:0;padding:0 8px;text-align:center;background:#fff}
+@media(max-width:480px){.eq{grid-template-columns:1fr}}
 .rush{background:var(--warn-bg);color:var(--warn);padding:12px 14px;margin-top:8px;font-size:14px}
 .rules{list-style:none}.rules li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:center}
 .sum{background:#fff;position:sticky;bottom:0;padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -165,7 +168,7 @@ summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
     <section class="card"><details><summary><span>其他需求（選填）<small id="optsum"></small></span></summary>
       <div class="g3"><div class="f"><label for="t">聯絡電話或分機</label><input id="t" type="tel" maxlength="30" autocomplete="tel"></div>
       <div class="f"><label for="c">使用人數</label><input id="c" type="number" min="1" inputmode="numeric"><p class="help" id="cap"></p></div></div>
-      <div class="f" id="eqbox"><span class="lab">設備需求</span><div class="eq" id="eq"></div><p class="help">這裡只登記需求，不會自動保留設備，請以院辦通知為準。</p></div></details>
+      <div class="f" id="eqbox"><span class="lab">設備需求</span><div class="eq" id="eq"></div><p class="help" id="eqhelp"></p></div></details>
     </section>
     <section class="card"><h2><em>3</em>借用規範</h2>
       <ul class="rules" id="rules"></ul><p class="rules-text" id="rulestext"></p>
@@ -233,7 +236,7 @@ function setRoom(id) {
   $('cap').textContent = room.capacity ? `上限 ${room.capacity} 人` : '';
   $('eqbox').hidden = !room.equipment.length;
   $('optsum').textContent = '聯絡電話、使用人數' + (room.equipment.length ? '、設備' : '');
-  $('eq').innerHTML = room.equipment.map(e => `<label class="ck"><input type="checkbox" value="${esc(e)}">${esc(e)}</label>`).join('');
+  $('eq').innerHTML = room.equipment.map(e => `<label class="ck"><input type="checkbox" value="${esc(e)}"><span class="n">${esc(e)}<small></small></span><input class="qty" type="number" min="1" max="999" value="1" inputmode="numeric" aria-label="${esc(e)}需要的數量" hidden></label>`).join('');
   $('rules').innerHTML = [['借用對象', room.campus ? '限校內單位，不外借校外' : ''], ['建議申請時間', room.daysBefore ? `使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['費用', room.fee], ['學生申請', room.student]]
     .filter(x => x[1]).map(x => `<li><span>${x[0]}</span><b>${esc(x[1])}</b></li>`).join('');
   $('rulestext').textContent = room.rules; $('campusbox').hidden = !room.campus; $('campus').checked = false;
@@ -259,6 +262,44 @@ function loadBusy() {
     .catch(() => { if (room.id === id) { busyErr = true; render(); } });
 }
 
+/* ---------- 設備可借數量 ---------- */
+/* 問鑰匙系統：這個時段每項設備還可借多少。回傳 { 設備ID: 數量 }，15 秒沒回應就放棄 */
+function askStock(url, date, from, to) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: c.signal,
+    body: JSON.stringify({ fn: 'getReservationAvailabilityV2', args: [{ useDate: date, startTime: from, endTime: to }] }) })
+    .then(r => r.json()).then(r => {
+      if (!r.ok || !r.data || !r.data.success) throw new Error('查詢失敗');
+      return Object.fromEntries(r.data.equipments.map(e => [e.id, Number(e.availableQty) || 0]));
+    }).finally(() => clearTimeout(t));
+}
+let stock = { key: '', at: 0, left: null, err: false }; // left：{ 設備ID: 可借數量 }，null 代表還沒查到
+let stockTimer = 0;
+/* 展開「其他需求」且選好時段後才查，避免每次開頁都增加鑰匙系統的負擔。同一時段 60 秒內不重查 */
+function loadStock() {
+  if (!INFO.stock || !room.equipment.length) return;
+  const s = $('st').value, e = $('en').value, key = form.ready ? [day, s, e].join(' ') : '';
+  if (key !== stock.key) stock = { key: key, at: 0, left: null, err: false };
+  if (key && $('eqbox').closest('details').open && Date.now() - stock.at > 60000) {
+    stock.at = Date.now(); const mine = stock; clearTimeout(stockTimer);
+    stockTimer = setTimeout(() => askStock(INFO.stock.url, day, s, e).then(v => { mine.left = v; mine.err = false; }, () => { mine.err = !mine.left; })
+      .then(() => { if (stock === mine) drawStock(); }), 400); // 連續改時間時，只查最後一次
+  }
+  drawStock();
+}
+/* 只更新文字，不重建欄位，填到一半的數量才不會消失 */
+function drawStock() {
+  $('eq').querySelectorAll('.ck').forEach(el => {
+    const [box, qty] = el.querySelectorAll('input'), note = el.querySelector('small'), it = INFO.stock && INFO.stock.items[box.value];
+    const left = it && stock.left ? stock.left[it.id] : undefined;
+    qty.hidden = !box.checked;
+    const over = box.checked && left !== undefined && Number(qty.value) > left;
+    note.textContent = left === undefined ? '' : over ? `可借 ${left} ${it.unit}，需要的數量超過` : left ? `可借 ${left} ${it.unit}` : '這個時段已借完';
+    note.className = over || left === 0 ? 'few' : '';
+  });
+  $('eqhelp').textContent = (!INFO.stock ? '' : !stock.key ? '選好日期和時間後，會顯示可借數量。' : stock.err ? '暫時查不到可借數量，仍可填寫需求。' : !stock.left ? '正在查詢可借數量。' : '數量為目前查詢結果，未替您保留。') + '這裡只登記需求，請以院辦通知為準。';
+}
+
 /* ---------- 重畫月曆、時段條、提示與摘要 ---------- */
 function render() {
   const [y, m] = ym, first = `${y}-${pad(m)}`, list = busy[first], min = INFO.today;
@@ -282,7 +323,7 @@ function render() {
   $('msg').style.cssText = bad ? 'background:var(--out-bg);color:var(--out)' : text ? 'background:var(--field);color:var(--muted)' : '';
   const rush = !!day && !!room.daysBefore && day < adviseDay(); $('rush').hidden = !rush;
   if (rush) $('rush').textContent = `距離使用日不到 ${room.daysBefore} 天，仍可送出申請，但需院辦核准才算借用成功。`;
-  form.ready = !bad && !text;
+  form.ready = !bad && !text; loadStock();
   $('minid').textContent = day ? slash(day) : '尚未選日期'; $('minit').textContent = s && e ? `${s} 至 ${e}` : '';
   $('sumdl').innerHTML = seven();
 }
@@ -328,6 +369,7 @@ const move = n => { const d = new Date(ym[0], ym[1] - 1 + n, 1); ym = [d.getFull
 $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
 $('change').onclick = () => show('pick');
 $('form').addEventListener('input', render);
+$('eqbox').closest('details').addEventListener('toggle', loadStock);
 function fail(text, id) { $('err').textContent = text; $('err').hidden = !text; if (text) { $('err').scrollIntoView({ block: 'center' }); if (id) $(id).focus(); } }
 
 /* 送出：先檢查必填，再交給後端 */
@@ -336,11 +378,14 @@ $('form').onsubmit = ev => {
   if (!form.ready) return fail(day ? $('msg').textContent : '請先選擇日期。', day ? 'st' : '');
   for (const [id, name] of [['p', '課程名稱/活動名稱'], ['u', '系所'], ['n', '授課教師/借用人'], ['m', 'Email']]) if (!$(id).value.trim()) return fail(`請填寫${name}。`, id);
   if (!$('m').checkValidity()) return fail('Email 格式不正確，請再確認。', 'm');
+  const eq = [...$('eq').querySelectorAll('.ck')].map(el => [...el.querySelectorAll('input')]).filter(x => x[0].checked);
+  const wrong = eq.find(x => !/^[1-9]\d{0,2}$/.test(x[1].value));
+  if (wrong) { $('eqbox').closest('details').open = true; return fail(`請填寫${wrong[0].value}的數量，1 到 999。`); }
   if (room.campus && !$('campus').checked) return fail('這個空間只借給校內單位，請先勾選確認。', 'campus');
   if (!$('agree').checked) return fail('請先勾選同意借用規範。', 'agree');
   $('send').disabled = true; $('send').textContent = '送出中';
   api('submitRequest', { spaceId: room.id, title: $('p').value, dept: $('u').value, person: $('n').value, date: day, from: $('st').value, to: $('en').value,
-    email: $('m').value, phone: $('t').value, people: $('c').value, equipment: [...$('eq').querySelectorAll(':checked')].map(x => x.value), agree: true, campus: $('campus').checked, website: $('website').value })
+    email: $('m').value, phone: $('t').value, people: $('c').value, equipment: eq.map(x => x[0].value + '×' + x[1].value), agree: true, campus: $('campus').checked, website: $('website').value })
     .then(r => { $('no').textContent = r.no; $('donedl').innerHTML = seven() + `<dt>Email</dt><dd>${esc($('m').value)}</dd>`; $('copy').textContent = '複製申請編號'; show('done'); })
     .catch(e => { fail(e.message); busy = {}; loadBusy(); render(); }) // 可能剛被借走，重查一次時段
     .finally(() => { $('send').disabled = false; $('send').textContent = '送出申請'; });

@@ -164,10 +164,11 @@ summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
     <section class="card"><details><summary><span>其他需求（選填）<small id="optsum"></small></span></summary>
       <div class="g3"><div class="f"><label for="t">聯絡電話或分機</label><input id="t" type="tel" maxlength="30" autocomplete="tel"></div>
       <div class="f"><label for="c">使用人數</label><input id="c" type="number" min="1" inputmode="numeric"><p class="help" id="cap"></p></div></div>
-      <div class="f" id="eqbox"><span class="lab">設備需求</span><div class="eq" id="eq"></div></div></details>
+      <div class="f" id="eqbox"><span class="lab">設備需求</span><div class="eq" id="eq"></div><p class="help">這裡只登記需求，不會自動保留設備，請以院辦通知為準。</p></div></details>
     </section>
     <section class="card"><h2><em>3</em>借用規範</h2>
       <ul class="rules" id="rules"></ul><p class="rules-text" id="rulestext"></p>
+      <label class="ck" id="campusbox"><input type="checkbox" id="campus">我確認借用單位是暨大校內單位</label>
       <label class="ck"><input type="checkbox" id="agree">我已閱讀並同意此空間的借用規範</label>
     </section>
   </div>
@@ -232,9 +233,10 @@ function setRoom(id) {
   $('eqbox').hidden = !room.equipment.length;
   $('optsum').textContent = '聯絡電話、使用人數' + (room.equipment.length ? '、設備' : '');
   $('eq').innerHTML = room.equipment.map(e => `<label class="ck"><input type="checkbox" value="${esc(e)}">${esc(e)}</label>`).join('');
-  $('rules').innerHTML = [['申請期限', room.daysBefore ? `使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['外系收費', room.fee], ['學生申請', room.student]]
+  $('rules').innerHTML = [['借用對象', room.campus ? '限校內單位，不外借校外' : ''], ['申請期限', room.daysBefore ? `最晚使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['費用', room.fee], ['學生申請', room.student]]
     .filter(x => x[1]).map(x => `<li><span>${x[0]}</span><b>${esc(x[1])}</b></li>`).join('');
-  $('rulestext').textContent = room.rules;
+  $('rulestext').textContent = room.rules; $('campusbox').hidden = !room.campus; $('campus').checked = false;
+  $('calhelp').textContent = '灰線表示當天已有部分時段借出。' + (room.daysBefore ? `最晚要在使用日 ${room.daysBefore} 天前申請，目前最早可選 ${slash(minDay())}。` : '過去的日期不能選。');
   // 時間選項只列開放時段，每 30 分鐘一格
   const t = []; for (let m = mins(room.from); m <= mins(room.to); m += 30) t.push(pad(m / 60 | 0) + ':' + pad(m % 60));
   $('st').innerHTML = '<option value="">請選擇</option>' + t.slice(0, -1).map(x => `<option>${x}</option>`).join('');
@@ -330,10 +332,11 @@ $('form').onsubmit = ev => {
   if (!form.ready) return fail(day ? $('msg').textContent : '請先選擇日期。', day ? 'st' : '');
   for (const [id, name] of [['p', '課程名稱/活動名稱'], ['u', '系所'], ['n', '授課教師/借用人'], ['m', 'Email']]) if (!$(id).value.trim()) return fail(`請填寫${name}。`, id);
   if (!$('m').checkValidity()) return fail('Email 格式不正確，請再確認。', 'm');
+  if (room.campus && !$('campus').checked) return fail('這個空間只借給校內單位，請先勾選確認。', 'campus');
   if (!$('agree').checked) return fail('請先勾選同意借用規範。', 'agree');
   $('send').disabled = true; $('send').textContent = '送出中';
   api('submitRequest', { spaceId: room.id, title: $('p').value, dept: $('u').value, person: $('n').value, date: day, from: $('st').value, to: $('en').value,
-    email: $('m').value, phone: $('t').value, people: $('c').value, equipment: [...$('eq').querySelectorAll(':checked')].map(x => x.value), agree: true, website: $('website').value })
+    email: $('m').value, phone: $('t').value, people: $('c').value, equipment: [...$('eq').querySelectorAll(':checked')].map(x => x.value), agree: true, campus: $('campus').checked, website: $('website').value })
     .then(r => { $('no').textContent = r.no; $('donedl').innerHTML = seven() + `<dt>Email</dt><dd>${esc($('m').value)}</dd>`; $('copy').textContent = '複製申請編號'; show('done'); })
     .catch(e => { fail(e.message); busy = {}; loadBusy(); render(); }) // 可能剛被借走，重查一次時段
     .finally(() => { $('send').disabled = false; $('send').textContent = '送出申請'; });

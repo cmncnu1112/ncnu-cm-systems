@@ -366,8 +366,9 @@
       /* 紀錄查詢只有一個區塊，佔滿整列並限制寬度置中 */
       .app-shell #loanHistoryFlow,.app-shell #reservationHistoryFlow{grid-column:1 / -1;grid-row:1;width:100%;max-width:880px;justify-self:center;}
 
-      /* 課程清單可能有數十堂：改成清單內捲動，選完課不用捲回頂端就看得到第 3、4 步 */
-      .app-shell #courseList,.app-shell #resvCourseList{max-height:420px;overflow-y:auto;}
+      /* 課程清單可能有數十堂：改成清單內捲動，選完課不用捲回頂端就看得到第 3、4 步；
+         scrollbar-gutter 固定保留捲軸位置，切換篩選時卡片寬度不會變動 */
+      .app-shell #courseList,.app-shell #resvCourseList{max-height:420px;overflow-y:auto;scrollbar-gutter:stable;}
     }
 
     @media (min-width: 1200px) {

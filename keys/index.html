@@ -272,13 +272,120 @@
     .cds-timelist button{display:block;width:100%;height:40px;text-align:left;padding:0 16px;font-size:14px;color:#161616;background:#fff;border:0;border-bottom:1px solid #e0e0e0;}
     .cds-timelist button:hover{background:#e8e8e8;}
     .cds-timelist button.is-selected{background:#e0e0e0;font-weight:700;}
+    /* ============================================================
+       V2.5.21：自適應版面（2026-12-30）
+       同一個網址同時給手機和電腦使用，差別只在寬度，功能與送件程式完全相同。
+       ------------------------------------------------------------
+         767px 以下        手機：維持原本單欄版面，不受這一段影響
+         768～959px        平板直向：單欄，加寬到 720px
+         960～1199px       小筆電、平板橫向：兩欄（左 1、2、4 步，右 3 步）
+         1200px 以上       電腦：三欄（1、2 步｜3 步｜4 步），由左到右依序填寫
+       注意：
+         1. Tailwind CDN 的樣式會排在這段後面，所以選擇器都以 .app-shell 開頭提高優先權；
+            外框本身用 .app-shell.app-shell，space-y-* 產生的間距則用 !important 歸零。
+         2. switchMode() 用 hidden 切換流程，display:contents 必須排除 .hidden。
+       ============================================================ */
+    /* 確認、成功視窗：內容比畫面高時（手機橫放、矮螢幕）改為視窗內捲動，確保按鈕按得到 */
+    #confirmModal > div,#successModal > div{max-height:100%;overflow-y:auto;}
+
+    @media (min-width: 768px) {
+      /* 外框：原本 overflow:hidden 會讓固定列失效，電腦版改為 visible */
+      .app-shell.app-shell{max-width:720px;margin-top:0;margin-bottom:0;overflow:visible;display:flex;flex-direction:column;}
+      .app-shell > .app-main{flex:1 0 auto;width:100%;padding:20px 24px 32px;}
+      .app-shell > .app-head{padding-left:24px;padding-right:24px;}
+
+      /* 送出列：固定貼在視窗底部，不必捲到最下面才能送出 */
+      .app-shell > .app-bar{position:sticky;max-width:none;width:100%;margin:0;}
+      .app-shell > .app-bar > div{padding:12px 24px;}
+      .app-shell #submitBtn{min-width:160px;}
+
+      /* 步驟數字圓圈：英文說明較長時不要被擠扁 */
+      .app-shell .rounded-circle{flex-shrink:0;}
+
+      /* 字級：手機版的小字在電腦上太小，等比放大一級 */
+      .app-shell .text-\[9px\]{font-size:12px;}
+      .app-shell .text-\[10px\]{font-size:12px;}
+      .app-shell .text-\[11px\]{font-size:13px;}
+      .app-shell .text-xs{font-size:13px;}
+      .app-shell .main-mode-tab{font-size:14px;}
+      .app-shell .floor-filter-btn,.app-shell .category-filter-btn{font-size:13px;}
+      .app-shell h2.text-sm{font-size:16px;}
+      .app-shell .cds-label,.app-shell .cds-helper,.app-shell .course-tile span,.app-shell .due-summary p{font-size:13px;}
+
+      /* 樓層與分類按鈕：滑鼠不方便左右滑動，改成自動換行全部顯示 */
+      .app-shell #roomFloorTabs,.app-shell #reserveRoomFloorTabs,
+      .app-shell #equipmentCategories,.app-shell #reserveEquipmentCategories{flex-wrap:wrap;overflow-x:visible;}
+
+      /* 教室與設備：依可用寬度自動決定一列放幾格 */
+      .app-shell #roomList,.app-shell #reserveRoomList{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));}
+      .app-shell #equipmentList,.app-shell #reserveEquipmentList{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));}
+      /* 清單內的說明文字與「找不到」訊息要佔滿整列 */
+      .app-shell #roomList > p,.app-shell #roomList > .text-center,
+      .app-shell #reserveRoomList > .text-center,
+      .app-shell #equipmentList > .text-center,.app-shell #reserveEquipmentList > .text-center{grid-column:1 / -1;}
+
+      /* 借用紀錄、預約紀錄：卡片並排 */
+      .app-shell #loanHistoryResult > .space-y-2,
+      .app-shell #reservationHistoryResult .space-y-2{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;}
+      .app-shell #loanHistoryResult > .space-y-2 > *,
+      .app-shell #reservationHistoryResult .space-y-2 > *{margin:0 !important;}
+
+      /* 滑鼠移到可點選項目上的提示 */
+      .app-shell .course-tile:hover:not(.is-selected){background:#f4f4f4;}
+      .app-shell .asset-input:not(:disabled):not(:checked) + label:hover{border-color:#1e3a8a;}
+      .app-shell .reserve-asset-input:not(:disabled):not(:checked) + label:hover{border-color:#d97706;}
+    }
+
+    /* 視窗夠高才固定頁首，避免手機橫放時頁首佔掉大半畫面 */
+    @media (min-width: 768px) and (max-height: 599px) {
+      .app-shell > .app-head{position:static;}
+    }
+
+    @media (min-width: 960px) {
+      .app-shell.app-shell{max-width:1120px;}
+      /* 頁首：標題、四個頁籤、語言與重新整理排成一列（app-head-top 攤平後由 order 排序） */
+      .app-shell > .app-head{display:flex;align-items:center;gap:24px;padding-top:14px;padding-bottom:14px;}
+      .app-shell .app-head-top{display:contents;}
+      .app-shell .app-head-top > :first-child{order:1;flex:0 0 auto;}
+      .app-shell .app-tabs{order:2;flex:1 1 auto;max-width:560px;margin:0 0 0 auto;}
+      .app-shell .app-head-top > :last-child{order:3;}
+
+      /* 表單：各步驟放進同一個格線；流程外層攤平，讓 step-N 直接成為格線項目 */
+      .app-shell > .app-main{
+        display:grid;align-items:start;gap:16px;
+        grid-template-columns:minmax(0,5fr) minmax(0,6fr);
+        grid-template-rows:auto auto 1fr;
+        grid-template-areas:"s1 s3" "s2 s3" "s4 s3";
+      }
+      .app-shell > .app-main > *{margin:0 !important;}
+      .app-shell #borrowFlow:not(.hidden),.app-shell #reserveFlow:not(.hidden){display:contents;}
+      .app-shell .step-1{grid-area:s1;margin:0 !important;}
+      .app-shell .step-2{grid-area:s2;margin:0 !important;}
+      .app-shell .step-3{grid-area:s3;margin:0 !important;}
+      .app-shell .step-4{grid-area:s4;margin:0 !important;}
+      /* 紀錄查詢只有一個區塊，佔滿整列並限制寬度置中 */
+      .app-shell #loanHistoryFlow,.app-shell #reservationHistoryFlow{grid-column:1 / -1;grid-row:1;width:100%;max-width:880px;justify-self:center;}
+
+      /* 課程清單可能有數十堂：改成清單內捲動，選完課不用捲回頂端就看得到第 3、4 步 */
+      .app-shell #courseList,.app-shell #resvCourseList{max-height:420px;overflow-y:auto;}
+    }
+
+    @media (min-width: 1200px) {
+      .app-shell.app-shell{max-width:1440px;}
+      .app-shell > .app-main{
+        grid-template-columns:minmax(320px,360px) minmax(0,1fr) minmax(320px,340px);
+        grid-template-rows:auto 1fr;
+        grid-template-areas:"s1 s3 s4" "s2 s3 s4";
+      }
+    }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
-  <div class="max-w-lg mx-auto min-h-screen bg-white sm:my-6 sm:rounded-none sm:shadow-xl sm:border sm:border-slate-200 overflow-hidden relative">
+  <!-- V2.5.21：app-shell／app-head／app-main／step-N 是自適應版面的定位用 class，規則集中在 <style> 最後一段 -->
+  <div class="app-shell max-w-lg mx-auto min-h-screen bg-white sm:my-6 sm:rounded-none sm:shadow-xl sm:border sm:border-slate-200 overflow-hidden relative">
 
-    <header class="px-5 pt-6 pb-4 border-b border-slate-100 bg-white sticky top-0 z-20">
-      <div class="flex items-start justify-between gap-3">
+    <header class="app-head px-5 pt-6 pb-4 border-b border-slate-100 bg-white sticky top-0 z-20">
+      <div class="app-head-top flex items-start justify-between gap-3">
         <div>
           <p class="text-[11px] tracking-[.18em] font-bold text-teal-600 uppercase">Management College</p>
           <h1 id="systemName" class="mt-1 text-xl font-black tracking-tight">教室鑰匙與設備借用</h1>
@@ -291,7 +398,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-4 p-1 rounded-2xl bg-slate-100 mt-4 gap-0.5">
+      <div class="app-tabs grid grid-cols-4 p-1 rounded-2xl bg-slate-100 mt-4 gap-0.5">
         <button id="modeBorrow" type="button" onclick="switchMode('BORROW')" class="main-mode-tab rounded-xl px-1 py-2.5 font-black bg-white text-teal-700 shadow-sm"><svg class="licon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /><path d="M12 22V12" /><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7" /><path d="m7.5 4.27 9 5.15" /></svg> 立即借用</button>
         <button id="modeReserve" type="button" onclick="switchMode('RESERVE')" class="main-mode-tab rounded-xl px-1 py-2.5 font-black text-slate-500"><svg class="licon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5" /><path d="M16 2v4" /><path d="M8 2v4" /><path d="M3 10h5" /><path d="M17.5 17.5 16 16.3V14" /><circle cx="16" cy="16" r="6" /></svg> 提前預約</button>
         <button id="modeLoanHistory" type="button" onclick="switchMode('LOAN_HISTORY')" class="main-mode-tab rounded-xl px-1 py-2.5 font-black text-slate-500"><svg class="licon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" /><path d="M14 8H8" /><path d="M16 12H8" /><path d="M13 16H8" /></svg> 借用紀錄</button>
@@ -299,8 +406,8 @@
       </div>
     </header>
 
-    <main class="px-4 py-4 space-y-4 pb-32">
-      <section id="borrowerSection" class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+    <main class="app-main px-4 py-4 space-y-4 pb-32">
+      <section id="borrowerSection" class="step-1 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
         <div class="flex items-center gap-3 mb-4">
           <span id="borrowerStepBadge" class="w-8 h-8 rounded-circle bg-teal-600 text-white flex items-center justify-center font-black text-sm transition-colors">1</span>
           <div>
@@ -353,7 +460,7 @@
       <!-- Immediate borrow -->
       <div id="borrowFlow" class="space-y-4">
         <!-- V2.5.8：上課資訊（串接教室排課系統）。選了課，系統就用下課時間算出歸還期限 -->
-        <section class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section class="step-2 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <span class="w-8 h-8 rounded-circle bg-teal-600 text-white flex items-center justify-center font-black text-sm">2</span>
             <div class="flex-1">
@@ -386,7 +493,7 @@
           </div>
         </section>
 
-        <section class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section class="step-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <span class="w-8 h-8 rounded-circle bg-teal-600 text-white flex items-center justify-center font-black text-sm">3</span>
             <div class="flex-1">
@@ -436,7 +543,7 @@
           </div>
         </section>
 
-        <section class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section class="step-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <span class="w-8 h-8 rounded-circle bg-teal-600 text-white flex items-center justify-center font-black text-sm">4</span>
             <div>
@@ -483,7 +590,7 @@
       <!-- Reservation flow -->
       <div id="reserveFlow" class="hidden space-y-4">
         <!-- V2.5.8：預約只受理排課系統中登錄的課堂（含院辦登錄的會議、活動），日期、時段、教室、歸還時間依課堂鎖定 -->
-        <section class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section class="step-2 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <span class="w-8 h-8 rounded-circle bg-indigo-600 text-white flex items-center justify-center font-black text-sm">2</span>
             <div class="flex-1">
@@ -516,7 +623,7 @@
           </div>
         </section>
 
-        <section class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section class="step-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <span class="w-8 h-8 rounded-circle bg-indigo-600 text-white flex items-center justify-center font-black text-sm">3</span>
             <div class="flex-1">
@@ -565,7 +672,7 @@
           </div>
         </section>
 
-        <section class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section class="step-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <span class="w-8 h-8 rounded-circle bg-indigo-600 text-white flex items-center justify-center font-black text-sm">4</span>
             <div>
@@ -698,7 +805,7 @@
       </div>
     </main>
 
-    <div id="bottomBar" class="fixed sm:absolute bottom-0 left-0 right-0 z-30 max-w-lg mx-auto">
+    <div id="bottomBar" class="app-bar fixed sm:absolute bottom-0 left-0 right-0 z-30 max-w-lg mx-auto">
       <div class="bg-white/95 backdrop-blur-xl border-t border-slate-200 px-4 pt-3 safe-bottom shadow-[0_-12px_30px_rgba(15,23,42,.08)]">
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0">

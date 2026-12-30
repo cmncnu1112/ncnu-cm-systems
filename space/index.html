@@ -187,13 +187,13 @@ summary small{font-weight:400;color:var(--muted);font-size:14px;display:block}
         <p class="help" id="uhelp">名單沒有的單位，直接輸入名稱即可</p></div>
       <div class="f"><label for="n">授課教師/借用人 *</label><input id="n" type="text" maxlength="30" autocomplete="name"><p class="help" id="nhelp"></p></div>
       <div class="f"><label for="rm">教室</label><input id="rm" type="text" readonly><p class="help">依您選的空間自動帶入</p></div>
-      <div class="f"><label for="m" id="mlab">Email *</label><input id="m" type="email" maxlength="100" autocomplete="email"><p class="help" id="mhelp">用來通知審核結果</p></div></div>
+      <div class="f"><label for="m" id="mlab">Email *</label><input id="m" type="email" maxlength="100" autocomplete="email"><p class="help" id="mhelp">用來通知審核結果</p></div>
+      <div class="f"><label for="t">聯絡電話或分機 *</label><input id="t" type="tel" maxlength="30" autocomplete="tel"></div>
+      <div class="f"><label for="c">使用人數 *</label><input id="c" type="number" min="1" inputmode="numeric"><p class="help" id="cap"></p></div></div>
       <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     </section>
-    <section class="card"><details><summary><span>其他需求（選填）<small id="optsum"></small></span></summary>
-      <div class="g3"><div class="f"><label for="t">聯絡電話或分機</label><input id="t" type="tel" maxlength="30" autocomplete="tel"></div>
-      <div class="f"><label for="c">使用人數</label><input id="c" type="number" min="1" inputmode="numeric"><p class="help" id="cap"></p></div></div>
-      <div class="f" id="eqbox"><span class="lab">設備需求</span><p class="help" id="eqhelp"></p><div class="eq" id="eq"></div></div></details>
+    <section class="card" id="eqcard"><details><summary><span>設備需求（選填）<small id="optsum"></small></span></summary>
+      <div class="f" id="eqbox"><p class="help" id="eqhelp"></p><div class="eq" id="eq"></div></div></details>
     </section>
     <section class="card"><h2><em>3</em>借用規範</h2>
       <ul class="rules" id="rules"></ul><p class="rules-text" id="rulestext"></p>
@@ -276,8 +276,8 @@ function setRoom(id, keep) { // keep：背景更新資料時，保留使用者�
   document.querySelectorAll('.rn').forEach(x => { x.textContent = room.name; });
   $('rinfo').textContent = INFO.temp ? '空間資料載入中' : placeText(room); $('rm').value = room.name;
   $('cap').textContent = room.capacity ? `上限 ${room.capacity} 人` : '';
-  $('eqbox').hidden = !room.equipment.length;
-  $('optsum').textContent = '聯絡電話、使用人數' + (room.equipment.length ? '、設備' : '');
+  $('eqcard').hidden = !room.equipment.length;
+  $('optsum').textContent = '需要麥克風、線材等設備時再展開';
   $('eq').innerHTML = room.equipment.map(e => `<label class="ck"><input type="checkbox" value="${esc(e)}"><span class="n">${esc(e)}<small></small></span><input class="qty" type="number" min="1" max="999" value="1" inputmode="numeric" aria-label="${esc(e)}需要的數量" hidden></label>`).join('');
   $('rules').innerHTML = [['借用對象', room.campus ? '限校內單位，不外借校外' : ''], ['建議申請時間', room.daysBefore ? `使用日 ${room.daysBefore} 天前` : ''], ['開放時段', `${room.from} 至 ${room.to}`], ['費用', room.fee], ['學生申請', room.student]]
     .filter(x => x[1]).map(x => `<li><span>${x[0]}</span><b>${esc(x[1])}</b></li>`).join('');
@@ -477,21 +477,29 @@ function putPerson(v) {
   return a || b;
 }
 let asking = ''; // 正在查詢的編號，避免離開欄位和按按鈕各查一次
+/* 查詢中的提示：按鈕與兩個欄位都顯示，讓人知道資料會填到哪裡 */
+const DEPT_HINT = $('u').placeholder;
+function sidBusy(on) { $('sidgo').disabled = on; $('sidgo').textContent = on ? '查詢中' : '帶入資料'; $('u').placeholder = on ? '帶入中' : DEPT_HINT; $('n').placeholder = on ? '帶入中' : ''; }
 function loadPerson() {
   const id = sidKey(); if (id === who.id || id === asking) return;
   if (!id) { putPerson({ id: '' }); return sidHelp(SID_HELP); }
   if (!/^[0-9A-Z]{4,12}$/.test(id)) { putPerson({ id: '' }); return sidHelp('請填 4 到 12 碼英數字，沒有編號可以留空。'); }
-  asking = id; sidHelp('查詢中'); $('sidgo').disabled = true;
+  asking = id; sidHelp('查詢中，可以先填其他欄位。'); sidBusy(true);
   api('getPerson', id).then(v => { if (sidKey() !== id) return;
     const kept = putPerson(v.found ? { ...v, id } : { id });
     sidHelp(!v.found ? '名冊查不到這個編號，請直接填寫下方資料，仍可送出申請。' : kept ? '已查到資料，並保留您填寫的內容。' : `已帶入${v.dept ? v.dept + '，' : ''}${v.name}。可以直接修改。`, v.found);
   }).catch(e => { if (sidKey() === id) { putPerson({ id: '' }); sidHelp(e.message); } })
-    .finally(() => { if (asking === id) { asking = ''; $('sidgo').disabled = false; } });
+    .finally(() => { if (asking === id) { asking = ''; sidBusy(false); } });
 }
 $('sid').onchange = $('sidgo').onclick = loadPerson;
 $('sid').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); loadPerson(); } };
 /* 編號改了還沒重查時，先取消「可以留空」的 Email，避免寄給上一個人 */
-$('sid').oninput = () => { if (who.id && sidKey() !== who.id) { putPerson({ id: '' }); sidHelp(SID_HELP); } };
+let sidTimer = 0;
+$('sid').oninput = () => {
+  if (who.id && sidKey() !== who.id) { putPerson({ id: '' }); sidHelp(SID_HELP); }
+  // 輸入到完整長度（員編 5 碼、學號 9 碼）並停下 0.5 秒就先查，不用等離開欄位或按按鈕
+  clearTimeout(sidTimer); if (/^(\d{5}|\d{9})$/.test(sidKey())) sidTimer = setTimeout(loadPerson, 500);
+};
 
 /* ---------- 其他操作 ---------- */
 $('rooms').onclick = ev => { if (ev.target.dataset.r && setRoom(ev.target.dataset.r)) { show('form'); if (sure && Date.now() - gotAt > 60000) { sure = false; render(); load(true); } } };
@@ -515,9 +523,11 @@ function fail(text, id) { $('err').textContent = text; $('err').hidden = !text; 
 $('form').onsubmit = ev => {
   ev.preventDefault(); fail('');
   if (!form.ready) return fail(day ? $('msg').textContent : '請先選擇日期。', day && lastDay() ? 'st' : '');
-  for (const [id, name] of [['p', '課程名稱/活動名稱'], ['u', '系所'], ['n', '授課教師/借用人'], ['m', 'Email']]) if (!$(id).value.trim() && !(id === 'm' && who.mask)) return fail(`請填寫${name}。`, id);
+  for (const [id, name] of [['p', '課程名稱/活動名稱'], ['u', '系所'], ['n', '授課教師/借用人'], ['m', 'Email'], ['t', '聯絡電話或分機'], ['c', '使用人數']]) if (!$(id).value.trim() && !(id === 'm' && who.mask)) return fail(`請填寫${name}。`, id);
   if (sidKey() && !/^[0-9A-Z]{4,12}$/.test(sidKey())) return fail('員編/學號請填 4 到 12 碼英數字，沒有可以留空。', 'sid');
   if (!$('m').checkValidity()) return fail('Email 格式不正確，請再確認。', 'm');
+  if (!/^[1-9]\d*$/.test($('c').value)) return fail('使用人數請填 1 以上的整數。', 'c');
+  if (room.capacity && +$('c').value > room.capacity) return fail(`使用人數超過上限 ${room.capacity} 人。`, 'c');
   const eq = [...$('eq').querySelectorAll('.ck')].map(el => [...el.querySelectorAll('input')]).filter(x => x[0].checked);
   const wrong = eq.find(x => !/^[1-9]\d{0,2}$/.test(x[1].value));
   if (wrong) { $('eqbox').closest('details').open = true; return fail(`請填寫${wrong[0].value}的數量，1 到 999。`); }
@@ -569,6 +579,7 @@ function apply(v, ok) {
   else { room = null; if (!$('form').hidden) show('pick'); } // 這個空間已關閉申請
   deptHelp();
 }
+let warmed = false; // 是否已請後端備好名冊
 /* 向後端要資料。先拿到的若是較舊的快取，就先顯示，再要一次最新的 */
 function load(force, call) {
   return (call || askStart(force)).catch(e => {
@@ -578,6 +589,7 @@ function load(force, call) {
     gotAt = Date.now() - v.age * 1000; const ok = force || v.age <= 60; apply(v, ok);
     try { localStorage.setItem(SAVE_KEY, JSON.stringify({ t: Date.now(), v })); } catch (e) {} // 無痕模式可能不能存，略過即可
     if (!ok) return load(true);
+    if (v.idLookup && !warmed) { warmed = true; api('warmPerson').catch(() => {}); } // 請後端先備好名冊；舊版後端沒有這支，忽略即可
   }).catch(e => { console.error(e); loadErr = true; drawRooms(); if (room) { if (INFO.temp) $('rinfo').textContent = '目前無法載入，請稍後重新整理。'; render(); } });
 }
 apply({ ...(saved ? saved.v : tempInfo()), today: localToday() }, false);

@@ -270,3 +270,31 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setIcon);
   else setIcon();
 })();
+
+/**
+ * ============================================================
+ * 捲軸位置固定保留，避免畫面左右頓動（2026-12-30 新增）
+ * ============================================================
+ * 原因：電腦版的捲軸會占約 15px 寬度。資料載入後內容變長、切換頁籤、
+ *       打開側邊抽屜（背後頁面鎖住捲動）時，捲軸出現或消失，整頁就會左右位移。
+ * 做法：用 scrollbar-gutter 讓瀏覽器一直保留捲軸的位置，寬度就不會改變。
+ * 影響：手機的捲軸浮在畫面上、不占寬度，所以沒有差別。
+ *       不支援的舊瀏覽器會忽略這個設定，維持原本行為。
+ * 這段放在 <head> 立即執行，頁面第一次顯示前就會生效。
+ */
+(function () {
+  'use strict';
+  try {
+    var style = document.createElement('style');
+    style.id = 'stable-scrollbar';
+    // html：整頁的捲軸；.drawer-v2 .body：報修、失物招領、電視牆共用的側邊抽屜
+    style.textContent = 'html,.drawer-v2 .body{scrollbar-gutter:stable}';
+    document.head.appendChild(style);
+    // 整頁固定不捲動的頁面（例如教室看板 display.html）不需要保留，避免右側多一條空白
+    document.addEventListener('DOMContentLoaded', function () {
+      if (getComputedStyle(document.documentElement).overflowY === 'hidden') {
+        document.documentElement.style.scrollbarGutter = 'auto';
+      }
+    });
+  } catch (e) {}
+})();
